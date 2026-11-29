@@ -23,6 +23,13 @@ export interface RevenueSummary {
   peakDay: DailyRevenuePoint | null;
 }
 
+export interface MonthlyRevenuePoint {
+  monthKey: string; // YYYY-MM
+  label: string; // e.g. "Nov 2026"
+  revenue: number;
+  bookingCount: number;
+}
+
 function extractIsoDate(value: string | null | undefined): string | null {
   if (!value || typeof value !== 'string') return null;
   const match = value.match(/^(\d{4}-\d{2}-\d{2})/);
@@ -120,4 +127,53 @@ export function formatCompactIdrAxis(value: number): string {
     return `Rp ${Math.round(value / 1_000)} rb`;
   }
   return `Rp ${value}`;
+}
+
+export function buildMonthlyRevenueSeries(
+  bookings: RevenueBookingSample[],
+  monthsCount = 6
+): MonthlyRevenuePoint[] {
+  const map = new Map<string, MonthlyRevenuePoint>();
+  const now = new Date();
+  const idrMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agt', 'Sep', 'Okt', 'Nov', 'Des'];
+
+  for (let i = monthsCount - 1; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const key = `${yyyy}-${mm}`;
+    const label = `${idrMonths[d.getMonth()]} ${yyyy}`;
+    map.set(key, { monthKey: key, label, revenue: 0, bookingCount: 0 });
+  }
+
+  for (const booking of bookings) {
+    if (booking.bookingStatus === 'cancelled' || booking.paymentStatus !== 'paid') {
+      continue;
+    }
+    const isoDate =
+      extractIsoDate(booking.paidAt) ||
+      extractIsoDate(booking.createdAt) ||
+      extractIsoDate(booking.startDate);
+    if (!isoDate) continue;
+    const key = isoDate.slice(0, 7);
+    const bucket = map.get(key);
+    const amount = Number.isFinite(booking.totalAmount) ? booking.totalAmount : 0;
+    if (bucket) {
+      bucket.revenue += amount;
+      bucket.bookingCount += 1;
+    } else {
+      const [y, m] = key.split('-').map(Number);
+      if (!isNaN(y) && !isNaN(m)) {
+        const label = `${idrMonths[m - 1]} ${y}`;
+        map.set(key, {
+          monthKey: key,
+          label,
+          revenue: amount,
+          bookingCount: 1,
+        });
+      }
+    }
+  }
+
+  return Array.from(map.values()).sort((a, b) => a.monthKey.localeCompare(b.monthKey));
 }

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildDailyRevenueSeries,
+  buildMonthlyRevenueSeries,
   formatCompactIdrAxis,
   summarize30DayRevenue,
 } from './revenueChart';
@@ -92,4 +93,34 @@ test('formatCompactIdrAxis formats Rupiah axis ticks concisely', () => {
   assert.equal(formatCompactIdrAxis(500000), 'Rp 500 rb');
   assert.equal(formatCompactIdrAxis(2000000), 'Rp 2 jt');
   assert.equal(formatCompactIdrAxis(2500000), 'Rp 2,5 jt');
+});
+
+test('buildMonthlyRevenueSeries aggregates bookings by month correctly', () => {
+  const bookings = [
+    {
+      totalAmount: 3000000,
+      bookingStatus: 'completed',
+      paymentStatus: 'paid',
+      paidAt: '2026-09-10T10:00:00.000Z',
+      createdAt: '2026-09-10T10:00:00.000Z',
+      startDate: '2026-09-10',
+    },
+    {
+      totalAmount: 5000000,
+      bookingStatus: 'confirmed',
+      paymentStatus: 'paid',
+      paidAt: '2026-10-15T10:00:00.000Z',
+      createdAt: '2026-10-15T10:00:00.000Z',
+      startDate: '2026-10-15',
+    },
+  ];
+
+  const series = buildMonthlyRevenueSeries(bookings, 6);
+  assert.equal(Array.isArray(series), true);
+  const oct = series.find((p) => p.monthKey === '2026-10');
+  const sep = series.find((p) => p.monthKey === '2026-09');
+  assert.equal(oct?.revenue, 5000000);
+  assert.equal(oct?.bookingCount, 1);
+  assert.equal(sep?.revenue, 3000000);
+  assert.equal(sep?.bookingCount, 1);
 });

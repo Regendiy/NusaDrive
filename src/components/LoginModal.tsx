@@ -272,11 +272,42 @@ export function LoginModal({ onClose, onSuccess }: LoginModalProps) {
               </button>
             </div>
 
+            {/* Quick Demo Credentials Bar */}
+            <div className="mt-4 p-3 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/60 text-xs text-slate-700 dark:text-slate-300 space-y-2">
+              <p className="font-semibold text-blue-900 dark:text-blue-300">Login Cepat Akun Demo:</p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUsername('Zikra');
+                    setPassword('Zikra12345');
+                    setMode('login');
+                  }}
+                  className="px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-lg text-left hover:bg-blue-100/50 transition-colors shadow-xs"
+                >
+                  <span className="font-semibold block text-slate-900 dark:text-white">Pelanggan: Zikra</span>
+                  <span className="text-[10px] text-slate-500 font-mono">Zikra12345</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUsername('Rizky');
+                    setPassword('Rizkyhebat123');
+                    setMode('login');
+                  }}
+                  className="px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-lg text-left hover:bg-blue-100/50 transition-colors shadow-xs"
+                >
+                  <span className="font-semibold block text-slate-900 dark:text-white">Owner: Rizky</span>
+                  <span className="text-[10px] text-slate-500 font-mono">Rizkyhebat123</span>
+                </button>
+              </div>
+            </div>
+
             {/* Mode Switcher */}
             <div
               role="tablist"
               aria-label="Pilih mode autentikasi"
-              className="mt-5 grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+              className="mt-4 grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
             >
               <button
                 type="button"
@@ -306,13 +337,13 @@ export function LoginModal({ onClose, onSuccess }: LoginModalProps) {
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+            <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
               {mode === 'register' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label
                       htmlFor="register-name"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
                     >
                       Nama Lengkap <span className="text-red-500">*</span>
                     </label>
@@ -326,14 +357,14 @@ export function LoginModal({ onClose, onSuccess }: LoginModalProps) {
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
                         placeholder="Contoh: Budi Santoso"
-                        className="w-full pl-9 pr-3 py-2.5 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                        className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                       />
                     </div>
                   </div>
                   <div>
                     <label
                       htmlFor="register-phone"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
                     >
                       No. WhatsApp <span className="text-slate-400 font-normal">(Opsional)</span>
                     </label>
@@ -346,7 +377,7 @@ export function LoginModal({ onClose, onSuccess }: LoginModalProps) {
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
                         placeholder="081234567890"
-                        className="w-full pl-9 pr-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                        className="w-full pl-9 pr-3 py-2 text-sm font-mono tabular-nums border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                       />
                     </div>
                   </div>
@@ -354,18 +385,13 @@ export function LoginModal({ onClose, onSuccess }: LoginModalProps) {
               )}
 
               <div>
-                <div className="flex items-center justify-between gap-2 mb-1.5">
+                <div className="flex items-center justify-between gap-2 mb-1">
                   <label
                     htmlFor="login-username"
                     className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                   >
                     Username {mode === 'register' && <span className="text-red-500">*</span>}
                   </label>
-                  {mode === 'register' && (
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Tanpa email / Gmail
-                    </span>
-                  )}
                 </div>
                 <div className="relative">
                   <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -391,7 +417,7 @@ export function LoginModal({ onClose, onSuccess }: LoginModalProps) {
               <div>
                 <label
                   htmlFor="login-password"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
                 >
                   Kata Sandi {mode === 'register' && <span className="text-red-500">*</span>}
                 </label>
@@ -442,7 +468,7 @@ export function LoginModal({ onClose, onSuccess }: LoginModalProps) {
 
               {mode === 'register' && (
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <div className="flex items-center justify-between gap-2 mb-1">
                     <label
                       htmlFor="register-confirm-password"
                       className="block text-xs font-medium text-slate-700 dark:text-slate-300"
@@ -524,7 +550,7 @@ export function LoginModal({ onClose, onSuccess }: LoginModalProps) {
             </form>
           </div>
 
-          <div className="mt-5 pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+          <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
             <span>
               {mode === 'login'
                 ? 'Belum punya akun pelanggan NusaDrive?'
