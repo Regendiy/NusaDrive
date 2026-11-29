@@ -22,7 +22,7 @@ interface CustomerDashboardProps {
   loading: boolean;
   error: string | null;
   theme: ThemeMode;
-  onSignIn: () => Promise<void>;
+  onSignIn: () => void;
   onNewBooking: () => void;
   onPayBooking: (booking: Booking) => void;
   onViewReceipt: (booking: Booking) => void;
@@ -112,14 +112,14 @@ export function CustomerDashboard({
             Portal Pelanggan NusaDrive
           </h1>
           <p className="mt-2 text-sm sm:text-base text-slate-600 dark:text-slate-300 max-w-lg mx-auto">
-            Masuk dengan akun Google Anda untuk melihat riwayat pemesanan mobil, melakukan pembayaran otomatis (QRIS / Virtual Account), dan memantau notifikasi WhatsApp secara real-time.
+            Masuk dengan username dan kata sandi Anda untuk melihat riwayat pemesanan mobil, melakukan pembayaran otomatis (QRIS / Virtual Account), dan memantau notifikasi WhatsApp secara real-time.
           </p>
           <button
             type="button"
             onClick={onSignIn}
             className="mt-6 inline-flex items-center justify-center px-6 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-lg transition-colors"
           >
-            Masuk dengan Google
+            Masuk Akun Pelanggan
           </button>
         </div>
       </section>

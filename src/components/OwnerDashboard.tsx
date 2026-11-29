@@ -25,7 +25,7 @@ interface OwnerDashboardProps {
   ownerBookings: Booking[];
   loading: boolean;
   theme: ThemeMode;
-  onSignIn: () => Promise<void>;
+  onSignIn: () => void;
   onSwitchRole: (role: UserRole) => Promise<void>;
   onClaimDemoVehicles: () => Promise<void>;
   onCreateVehicle: (payload: {
@@ -109,7 +109,7 @@ export function OwnerDashboard({
             Portal Pemilik Mobil (Mitra Batam)
           </h1>
           <p className="mt-2 text-sm sm:text-base text-slate-600 dark:text-slate-300 max-w-lg mx-auto">
-            Masuk dengan akun Google untuk mendaftarkan unit mobil pribadi Anda di Batam, memantau bagi hasil 80%, memeriksa berkas KTP/KK penyewa, dan melacak posisi GPS unit secara real-time.
+            Masuk dengan username dan kata sandi Pemilik Mobil untuk mendaftarkan unit pribadi Anda di Batam, memantau bagi hasil 80%, memeriksa berkas KTP/KK penyewa, dan melacak posisi GPS unit secara real-time.
           </p>
           <button
             type="button"

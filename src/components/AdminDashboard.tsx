@@ -35,7 +35,7 @@ interface AdminDashboardProps {
   notifications: WhatsappNotificationLog[];
   loading: boolean;
   theme: ThemeMode;
-  onSignIn: () => Promise<void>;
+  onSignIn: () => void;
   onSwitchRole: (role: UserRole) => Promise<void>;
   onCreateVehicle: (payload: {
     name: string;
@@ -143,14 +143,14 @@ export function AdminDashboard({
             Dashboard Admin Operasional
           </h1>
           <p className="mt-2 text-sm sm:text-base text-slate-600 dark:text-slate-300 max-w-lg mx-auto">
-            Masuk dengan Google untuk mengelola armada kendaraan di basis data relasional, memverifikasi pemesanan pelanggan, serta memantau pengiriman WhatsApp real-time.
+            Masuk dengan username dan kata sandi Pemilik Utama untuk mengelola armada kendaraan di basis data relasional, memverifikasi pemesanan pelanggan, serta memantau pengiriman WhatsApp real-time.
           </p>
           <button
             type="button"
             onClick={onSignIn}
             className="mt-6 inline-flex items-center justify-center px-6 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-lg transition-colors"
           >
-            Masuk dengan Google
+            Masuk Akun Admin
           </button>
         </div>
       </section>

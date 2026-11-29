@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
-import { onAuthStateChanged, signInWithPopup, signOut, User as FirebaseUser } from 'firebase/auth';
-import { auth, googleAuthProvider } from './lib/firebase';
 import { AppView, Navbar } from './components/Navbar';
 import { HeroSection } from './components/HeroSection';
 import { FleetCatalog } from './components/FleetCatalog';
@@ -9,6 +7,7 @@ import { ServiceMechanismSection } from './components/ServiceMechanismSection';
 import { TestimonialsSection } from './components/TestimonialsSection';
 import { FAQSection } from './components/FAQSection';
 import { BookingModal } from './components/BookingModal';
+import { LoginModal } from './components/LoginModal';
 import { PaymentModal } from './components/PaymentModal';
 import { ReceiptModal } from './components/ReceiptModal';
 import { BatamPickupMap } from './components/BatamPickupMap';
@@ -50,8 +49,8 @@ export default function App() {
     }
   });
   const [activeView, setActiveView] = useState<AppView>('armada');
-  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [showLoginModal, setShowLoginModal] = useState(false);
 
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [vehiclesLoading, setVehiclesLoading] = useState(true);
@@ -75,6 +74,7 @@ export default function App() {
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  const authTokenRef = useRef<string | null>(null);
   const eventSourceRef = useRef<EventSource | null>(null);
 
   useEffect(() => {
@@ -111,8 +111,7 @@ export default function App() {
   }, []);
 
   const getAuthToken = useCallback(async () => {
-    if (!auth.currentUser) return null;
-    return auth.currentUser.getIdToken();
+    return authTokenRef.current;
   }, []);
 
   const fetchVehicles = useCallback(async () => {
@@ -211,89 +210,74 @@ export default function App() {
     fetchVehicles();
   }, [fetchVehicles]);
 
+  const connectRealtimeEvents = useCallback(
+    (token: string) => {
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close();
+        eventSourceRef.current = null;
+      }
+
+      try {
+        const es = new EventSource(`/api/events?token=${encodeURIComponent(token)}`);
+        eventSourceRef.current = es;
+
+        es.addEventListener('whatsapp_notification', (event) => {
+          try {
+            const log: WhatsappNotificationLog = JSON.parse((event as MessageEvent).data);
+            setNotifications((prev) => {
+              if (prev.some((p) => p.id === log.id)) return prev;
+              return [log, ...prev];
+            });
+            showToast(`Notifikasi WhatsApp terkirim ke +${log.recipientPhone} (${log.bookingCode})`);
+          } catch {
+            // Ignore malformed event
+          }
+        });
+
+        es.addEventListener('booking_updated', () => {
+          fetchAuthenticatedData();
+          fetchVehicles();
+        });
+
+        es.addEventListener('vehicle_updated', () => {
+          fetchVehicles();
+        });
+
+        es.addEventListener('vehicle_tracked', (event) => {
+          try {
+            const tracked: Vehicle = JSON.parse((event as MessageEvent).data);
+            setVehicles((prev) =>
+              prev.map((v) =>
+                v.id === tracked.id
+                  ? {
+                      ...v,
+                      ...tracked,
+                      imageUrl: resolveVehicleImageUrl(
+                        tracked.imageUrl || v.imageUrl,
+                        tracked.category || v.category
+                      ),
+                    }
+                  : v
+              )
+            );
+          } catch {
+            fetchVehicles();
+          }
+        });
+      } catch {
+        // SSE optional degradation
+      }
+    },
+    [fetchAuthenticatedData, fetchVehicles, showToast]
+  );
+
   useEffect(() => {
-    let unsub: (() => void) | undefined;
-    try {
-      unsub = onAuthStateChanged(auth, async (fbUser) => {
-        setFirebaseUser(fbUser);
-        if (eventSourceRef.current) {
-          eventSourceRef.current.close();
-          eventSourceRef.current = null;
-        }
-
-        if (!fbUser) {
-          setUserProfile(null);
-          setBookings([]);
-          setNotifications([]);
-          return;
-        }
-
-        await fetchAuthenticatedData();
-
-        // Open real-time SSE stream for WhatsApp notifications & booking updates
-        try {
-          const token = await fbUser.getIdToken();
-          const es = new EventSource(`/api/events?token=${encodeURIComponent(token)}`);
-          eventSourceRef.current = es;
-
-          es.addEventListener('whatsapp_notification', (event) => {
-            try {
-              const log: WhatsappNotificationLog = JSON.parse((event as MessageEvent).data);
-              setNotifications((prev) => {
-                if (prev.some((p) => p.id === log.id)) return prev;
-                return [log, ...prev];
-              });
-              showToast(`Notifikasi WhatsApp terkirim ke +${log.recipientPhone} (${log.bookingCode})`);
-            } catch {
-              // Ignore malformed event
-            }
-          });
-
-          es.addEventListener('booking_updated', () => {
-            fetchAuthenticatedData();
-            fetchVehicles();
-          });
-
-          es.addEventListener('vehicle_updated', () => {
-            fetchVehicles();
-          });
-
-          es.addEventListener('vehicle_tracked', (event) => {
-            try {
-              const tracked: Vehicle = JSON.parse((event as MessageEvent).data);
-              setVehicles((prev) =>
-                prev.map((v) =>
-                  v.id === tracked.id
-                    ? {
-                        ...v,
-                        ...tracked,
-                        imageUrl: resolveVehicleImageUrl(
-                          tracked.imageUrl || v.imageUrl,
-                          tracked.category || v.category
-                        ),
-                      }
-                    : v
-                )
-              );
-            } catch {
-              fetchVehicles();
-            }
-          });
-        } catch {
-          // SSE optional degradation
-        }
-      });
-    } catch {
-      // Allow static preview mode when Firebase Auth cannot initialize
-    }
-
     return () => {
-      if (unsub) unsub();
       if (eventSourceRef.current) {
         eventSourceRef.current.close();
       }
     };
-  }, [fetchAuthenticatedData, fetchVehicles, showToast]);
+  }, []);
 
   useEffect(() => {
     if (activeView === 'pemilik' && !canAccessOwnerPortal(userProfile)) {
@@ -309,17 +293,41 @@ export default function App() {
     }
   }, [activeView, userProfile, showToast]);
 
-  const handleSignIn = async () => {
-    try {
-      await signInWithPopup(auth, googleAuthProvider);
-      showToast('Berhasil masuk dengan akun Google.');
-    } catch (err: any) {
-      showToast(err?.message || 'Login dibatalkan atau gagal.');
-    }
+  const handleSignIn = useCallback(() => {
+    setShowLoginModal(true);
+  }, []);
+
+  const handleLoginSuccess = async ({
+    token,
+    user,
+    isNewRegistration,
+  }: {
+    token: string;
+    user: UserProfile;
+    isNewRegistration?: boolean;
+  }) => {
+    authTokenRef.current = token;
+    setUserProfile(user);
+    setShowLoginModal(false);
+    await fetchAuthenticatedData(user.role);
+    connectRealtimeEvents(token);
+    showToast(
+      isNewRegistration
+        ? `Akun pelanggan ${user.name} berhasil dibuat.`
+        : `Berhasil masuk sebagai ${user.name}.`
+    );
   };
 
-  const handleSignOut = async () => {
-    await signOut(auth);
+  const handleSignOut = () => {
+    authTokenRef.current = null;
+    if (eventSourceRef.current) {
+      eventSourceRef.current.close();
+      eventSourceRef.current = null;
+    }
+    setUserProfile(null);
+    setBookings([]);
+    setOwnerBookings([]);
+    setNotifications([]);
     setActiveView('armada');
     showToast('Anda telah keluar dari sesi.');
   };
@@ -793,6 +801,13 @@ export default function App() {
         <ReceiptModal
           booking={receiptBooking}
           onClose={() => setReceiptBooking(null)}
+        />
+      )}
+
+      {showLoginModal && (
+        <LoginModal
+          onClose={() => setShowLoginModal(false)}
+          onSuccess={handleLoginSuccess}
         />
       )}
     </div>

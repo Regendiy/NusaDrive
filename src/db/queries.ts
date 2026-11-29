@@ -1,10 +1,129 @@
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import { bookings, users, vehicles, whatsappNotifications } from './schema.ts';
 import {
   resolveDefaultRoleForEmail,
   resolveEffectiveRoleForEmail,
 } from '../utils/accessControl.ts';
+
+function sanitizeUser<T extends { passwordHash?: string | null }>(user: T) {
+  const { passwordHash: _omitted, ...safeUser } = user;
+  return safeUser;
+}
+
+export async function getUserByEmail(email: string) {
+  try {
+    const normalizedEmail = (email || '').trim().toLowerCase();
+    if (!normalizedEmail) return null;
+    const rows = await db
+      .select()
+      .from(users)
+      .where(sql`lower(${users.email}) = ${normalizedEmail}`)
+      .limit(1);
+    return rows[0] ? sanitizeUser(rows[0]) : null;
+  } catch (error) {
+    console.error('Database error in getUserByEmail:', error);
+    throw new Error('Gagal mencari pengguna berdasarkan email.', { cause: error });
+  }
+}
+
+export async function getUserWithSecretByUsername(username: string) {
+  try {
+    const normalized = (username || '').trim().toLowerCase();
+    if (!normalized) return null;
+    const rows = await db
+      .select()
+      .from(users)
+      .where(sql`lower(${users.username}) = ${normalized}`)
+      .limit(1);
+    return rows[0] ?? null;
+  } catch (error) {
+    console.error('Database error in getUserWithSecretByUsername:', error);
+    throw new Error('Gagal memeriksa akun pengguna.', { cause: error });
+  }
+}
+
+export async function syncLocalLoginUser(params: {
+  fallbackUid: string;
+  username: string;
+  email: string;
+  name: string;
+}) {
+  try {
+    const normalizedEmail = params.email.trim().toLowerCase();
+    const existingByEmail = await db
+      .select()
+      .from(users)
+      .where(sql`lower(${users.email}) = ${normalizedEmail}`)
+      .limit(1);
+
+    if (existingByEmail.length > 0) {
+      const resolvedRole = resolveEffectiveRoleForEmail(normalizedEmail, existingByEmail[0].role);
+      const updated = await db
+        .update(users)
+        .set({
+          username: existingByEmail[0].username || params.username,
+          email: normalizedEmail,
+          role: resolvedRole,
+        })
+        .where(eq(users.id, existingByEmail[0].id))
+        .returning();
+      return sanitizeUser(updated[0]);
+    }
+
+    const defaultRole = resolveDefaultRoleForEmail(normalizedEmail);
+    const inserted = await db
+      .insert(users)
+      .values({
+        uid: params.fallbackUid,
+        username: params.username,
+        email: normalizedEmail,
+        name: params.name,
+        role: defaultRole,
+      })
+      .onConflictDoUpdate({
+        target: users.uid,
+        set: {
+          username: params.username,
+          email: normalizedEmail,
+          role: defaultRole,
+        },
+      })
+      .returning();
+
+    return sanitizeUser(inserted[0]);
+  } catch (error) {
+    console.error('Database error in syncLocalLoginUser:', error);
+    throw new Error('Gagal menyinkronkan profil akun.', { cause: error });
+  }
+}
+
+export async function createCustomerAccount(params: {
+  uid: string;
+  username: string;
+  email: string;
+  name: string;
+  passwordHash: string;
+}) {
+  try {
+    const normalizedEmail = params.email.trim().toLowerCase();
+    const inserted = await db
+      .insert(users)
+      .values({
+        uid: params.uid,
+        username: params.username.trim(),
+        email: normalizedEmail,
+        name: params.name.trim(),
+        role: 'customer',
+        passwordHash: params.passwordHash,
+      })
+      .returning();
+    return sanitizeUser(inserted[0]);
+  } catch (error) {
+    console.error('Database error in createCustomerAccount:', error);
+    throw new Error('Gagal mendaftarkan akun baru.', { cause: error });
+  }
+}
 
 export async function getOrCreateUser(uid: string, email: string, name?: string) {
   try {
@@ -22,7 +141,7 @@ export async function getOrCreateUser(uid: string, email: string, name?: string)
         })
         .where(eq(users.uid, uid))
         .returning();
-      return updated[0];
+      return sanitizeUser(updated[0]);
     }
 
     const inserted = await db
@@ -42,7 +161,7 @@ export async function getOrCreateUser(uid: string, email: string, name?: string)
       })
       .returning();
 
-    return inserted[0];
+    return sanitizeUser(inserted[0]);
   } catch (error) {
     console.error('Database error in getOrCreateUser:', error);
     throw new Error('Gagal menyinkronkan profil pengguna.', { cause: error });
@@ -56,7 +175,7 @@ export async function updateUserRole(uid: string, role: 'admin' | 'owner' | 'cus
       .set({ role })
       .where(eq(users.uid, uid))
       .returning();
-    return updated[0];
+    return updated[0] ? sanitizeUser(updated[0]) : undefined;
   } catch (error) {
     console.error('Database error in updateUserRole:', error);
     throw new Error('Gagal mengubah peran pengguna.', { cause: error });

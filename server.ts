@@ -3,15 +3,17 @@ import express from 'express';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { adminAuth } from './src/lib/firebase-admin.ts';
 import { type AuthRequest, requireAuth } from './src/middleware/auth.ts';
 import {
   createBookingRecord,
+  createCustomerAccount,
   createVehicle,
   deleteVehicle,
   getBookingByCode,
   getBookingById,
   getOrCreateUser,
+  getUserByEmail,
+  getUserWithSecretByUsername,
   getVehicleById,
   listAllBookings,
   listBookingsByVehicle,
@@ -21,6 +23,7 @@ import {
   listVehiclesByOwner,
   listWhatsappNotifications,
   listWhatsappNotificationsForBookingCodes,
+  syncLocalLoginUser,
   updateBookingStatus,
   updateUserRole,
   updateVehicle,
@@ -52,6 +55,14 @@ import {
   buildZipArchive,
   collectProjectZipEntries,
 } from './src/utils/zipBuilder.ts';
+import {
+  findBuiltInAccount,
+  hashPassword,
+  signSessionToken,
+  validateRegistrationInput,
+  verifyPassword,
+  verifySessionToken,
+} from './src/utils/localAuth.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET || 'nusadrive-auto-payment-secret';
@@ -154,6 +165,108 @@ async function startServer() {
     }
   });
 
+  // Username & Password Authentication (replaces Firebase Auth)
+  app.post('/api/auth/login', async (req, res) => {
+    try {
+      const usernameInput = String(req.body?.username || '').trim();
+      const passwordInput = String(req.body?.password || '');
+
+      if (!usernameInput || !passwordInput) {
+        return res.status(400).json({ error: 'Username dan kata sandi wajib diisi.' });
+      }
+
+      // 1. Check built-in NusaDrive accounts (Zikra -> customer, Rizky -> owner)
+      const builtIn = findBuiltInAccount(usernameInput);
+      if (builtIn) {
+        if (!verifyPassword(passwordInput, builtIn.passwordHash)) {
+          return res.status(401).json({ error: 'Username atau kata sandi salah.' });
+        }
+
+        const user = await syncLocalLoginUser({
+          fallbackUid: builtIn.fallbackUid,
+          username: builtIn.username,
+          email: builtIn.email,
+          name: builtIn.displayName,
+        });
+
+        const token = signSessionToken({
+          uid: user.uid,
+          email: user.email,
+          name: user.name,
+          username: user.username || builtIn.username,
+          role: user.role as 'admin' | 'owner' | 'customer',
+        });
+
+        return res.json({ token, user });
+      }
+
+      // 2. Check registered customer accounts in PostgreSQL
+      const dbUser = await getUserWithSecretByUsername(usernameInput);
+      if (!dbUser || !dbUser.passwordHash || !verifyPassword(passwordInput, dbUser.passwordHash)) {
+        return res.status(401).json({ error: 'Username atau kata sandi salah.' });
+      }
+
+      const safeUser = await getOrCreateUser(dbUser.uid, dbUser.email, dbUser.name);
+      const token = signSessionToken({
+        uid: safeUser.uid,
+        email: safeUser.email,
+        name: safeUser.name,
+        username: safeUser.username || usernameInput,
+        role: safeUser.role as 'admin' | 'owner' | 'customer',
+      });
+
+      return res.json({ token, user: safeUser });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message || 'Gagal memproses login.' });
+    }
+  });
+
+  // Customer self-registration (strictly locked to customer role)
+  app.post('/api/auth/register', async (req, res) => {
+    try {
+      const check = validateRegistrationInput({
+        name: String(req.body?.name || ''),
+        username: String(req.body?.username || ''),
+        email: String(req.body?.email || ''),
+        password: String(req.body?.password || ''),
+      });
+      if (!check.valid) {
+        return res.status(400).json({ error: check.error });
+      }
+
+      const existingUsername = await getUserWithSecretByUsername(check.cleanUsername!);
+      if (existingUsername) {
+        return res.status(409).json({ error: 'Username sudah digunakan. Silakan pilih username lain.' });
+      }
+      const existingEmail = await getUserByEmail(check.cleanEmail!);
+      if (existingEmail) {
+        return res.status(409).json({ error: 'Email sudah terdaftar. Silakan masuk dengan akun Anda.' });
+      }
+
+      const uid = `cust-${crypto.randomUUID()}`;
+      const passwordHash = hashPassword(String(req.body?.password || ''));
+      const created = await createCustomerAccount({
+        uid,
+        username: check.cleanUsername!,
+        email: check.cleanEmail!,
+        name: check.cleanName!,
+        passwordHash,
+      });
+
+      const token = signSessionToken({
+        uid: created.uid,
+        email: created.email,
+        name: created.name,
+        username: created.username || check.cleanUsername!,
+        role: 'customer',
+      });
+
+      res.status(201).json({ token, user: created });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message || 'Gagal mendaftarkan akun pelanggan.' });
+    }
+  });
+
   // Real-time Server-Sent Events stream (authenticated via Bearer or query token)
   app.get('/api/events', async (req, res) => {
     const token =
@@ -165,9 +278,8 @@ async function startServer() {
       return res.status(401).json({ error: 'Token SSE diperlukan.' });
     }
 
-    try {
-      await adminAuth.verifyIdToken(token);
-    } catch {
+    const decoded = verifySessionToken(token);
+    if (!decoded) {
       return res.status(401).json({ error: 'Token SSE tidak valid.' });
     }
 

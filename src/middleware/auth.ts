@@ -1,9 +1,8 @@
 import type { Request, Response, NextFunction } from 'express';
-import { adminAuth } from '../lib/firebase-admin.ts';
-import type { DecodedIdToken } from 'firebase-admin/auth';
+import { verifySessionToken, type SessionTokenPayload } from '../utils/localAuth.ts';
 
 export interface AuthRequest extends Request {
-  user?: DecodedIdToken;
+  user?: SessionTokenPayload;
 }
 
 export const requireAuth = async (
@@ -17,12 +16,11 @@ export const requireAuth = async (
   }
 
   const token = authHeader.split('Bearer ')[1];
-  try {
-    const decodedToken = await adminAuth.verifyIdToken(token);
-    req.user = decodedToken;
-    next();
-  } catch (error) {
-    console.error('Error verifying Firebase ID token:', error);
-    return res.status(401).json({ error: 'Token otentikasi tidak valid atau telah kedaluwarsa.' });
+  const decoded = verifySessionToken(token);
+  if (!decoded) {
+    return res.status(401).json({ error: 'Sesi Anda telah berakhir. Silakan masuk kembali.' });
   }
+
+  req.user = decoded;
+  next();
 };

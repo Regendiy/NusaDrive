@@ -32,7 +32,7 @@ interface BookingModalProps {
   initialPickupLocation?: string;
   user: UserProfile | null;
   getAuthToken: () => Promise<string | null>;
-  onSignIn: () => Promise<void>;
+  onSignIn: () => void;
   onClose: () => void;
   onBookingCreated: (bookingId: number) => void;
 }
@@ -171,7 +171,7 @@ export function BookingModal({
     }
 
     if (!user) {
-      await onSignIn();
+      onSignIn();
       return;
     }
 
@@ -579,7 +579,7 @@ export function BookingModal({
 
           {!user && (
             <div className="p-3.5 rounded-lg bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-900/60 text-xs text-blue-900 dark:text-blue-200 flex items-center justify-between gap-3">
-              <span>Masuk dengan akun Google Anda untuk menyimpan pemesanan dan menerima notifikasi WhatsApp otomatis.</span>
+              <span>Masuk dengan username dan kata sandi Anda untuk menyimpan pemesanan dan menerima notifikasi WhatsApp otomatis.</span>
             </div>
           )}
 
@@ -602,7 +602,7 @@ export function BookingModal({
                   ? 'Memproses...'
                   : user
                   ? 'Konfirmasi & Lanjut Bayar'
-                  : 'Masuk dengan Google & Pesan'}
+                  : 'Masuk Akun & Pesan'}
               </span>
             </button>
           </div>

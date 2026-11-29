@@ -4,10 +4,12 @@ import { boolean, integer, pgTable, serial, text, timestamp } from 'drizzle-orm/
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
   uid: text('uid').notNull().unique(),
+  username: text('username'),
   email: text('email').notNull(),
   name: text('name').notNull(),
   phone: text('phone').default(''),
   role: text('role').notNull().default('customer'), // 'admin' | 'owner' | 'customer'
+  passwordHash: text('password_hash'),
   createdAt: timestamp('created_at').defaultNow(),
 });
 
