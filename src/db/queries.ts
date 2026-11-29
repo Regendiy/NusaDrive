@@ -1,17 +1,24 @@
 import { desc, eq } from 'drizzle-orm';
 import { db } from './index.ts';
 import { bookings, users, vehicles, whatsappNotifications } from './schema.ts';
+import {
+  resolveDefaultRoleForEmail,
+  resolveEffectiveRoleForEmail,
+} from '../utils/accessControl.ts';
 
 export async function getOrCreateUser(uid: string, email: string, name?: string) {
   try {
-    const defaultRole = email.toLowerCase() === 'rizkymsur@gmail.com' ? 'admin' : 'customer';
+    const normalizedEmail = (email || '').trim().toLowerCase();
+    const defaultRole = resolveDefaultRoleForEmail(normalizedEmail);
     const existing = await db.select().from(users).where(eq(users.uid, uid)).limit(1);
     if (existing.length > 0) {
+      const resolvedRole = resolveEffectiveRoleForEmail(normalizedEmail, existing[0].role);
       const updated = await db
         .update(users)
         .set({
-          email,
+          email: normalizedEmail || existing[0].email,
           name: name || existing[0].name,
+          role: resolvedRole,
         })
         .where(eq(users.uid, uid))
         .returning();
@@ -22,13 +29,16 @@ export async function getOrCreateUser(uid: string, email: string, name?: string)
       .insert(users)
       .values({
         uid,
-        email,
-        name: name || email.split('@')[0],
+        email: normalizedEmail,
+        name: name || normalizedEmail.split('@')[0],
         role: defaultRole,
       })
       .onConflictDoUpdate({
         target: users.uid,
-        set: { email },
+        set: {
+          email: normalizedEmail,
+          role: defaultRole,
+        },
       })
       .returning();
 
@@ -321,6 +331,8 @@ export async function createBookingRecord(data: {
   kycStatus?: string;
   baseAmount: number;
   driverAmount: number;
+  promoCode?: string;
+  discountAmount?: number;
   taxAmount: number;
   totalAmount: number;
 }) {
@@ -343,6 +355,10 @@ export async function updateBookingStatus(
     paidAt: Date | null;
     kycStatus: string;
     kycNotes: string;
+    promoCode: string;
+    discountAmount: number;
+    taxAmount: number;
+    totalAmount: number;
   }>
 ) {
   try {

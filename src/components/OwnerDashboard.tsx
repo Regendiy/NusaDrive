@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Booking, UserProfile, UserRole, Vehicle } from '../types';
+import { canAccessOwnerPortal, isPrivilegedOwnerEmail } from '../utils/accessControl';
 import { formatRupiah } from '../utils/clientPricing';
 import { computeOwnerShareBreakdown } from '../utils/ownerTelemetry';
 import { VEHICLE_CATEGORY_IMAGES } from '../utils/assetImages';
@@ -89,7 +90,7 @@ export function OwnerDashboard({
 
   const myVehicles = useMemo(() => {
     if (!user) return [];
-    if (user.role === 'admin') return vehicles;
+    if (isPrivilegedOwnerEmail(user.email) || user.role === 'admin') return vehicles;
     return vehicles.filter((v) => v.ownerUid === user.uid);
   }, [vehicles, user]);
 
@@ -122,24 +123,17 @@ export function OwnerDashboard({
     );
   }
 
-  if (user.role !== 'owner' && user.role !== 'admin') {
+  if (!canAccessOwnerPortal(user)) {
     return (
       <section className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center">
-          <ShieldCheck className="w-8 h-8 text-blue-700 dark:text-blue-400 mx-auto mb-3" />
+          <ShieldCheck className="w-8 h-8 text-amber-600 dark:text-amber-400 mx-auto mb-3" />
           <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
-            Aktifkan Portal Pemilik Mobil (Mitra)
+            Akses Portal Pemilik Mobil Dibatasi
           </h1>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto">
-            Akun Anda saat ini berada pada peran Pelanggan. Beralih ke peran Pemilik Mobil untuk mengelola armada titipan Anda, melihat bagi hasil bersih, memverifikasi KTP/KK penyewa, dan memantau GPS armada.
+            Akun <span className="font-mono font-medium">{user.email}</span> terdaftar khusus untuk pelanggan. Portal Pemilik Mobil hanya dapat dibuka oleh akun pemilik resmi NusaDrive Batam.
           </p>
-          <button
-            type="button"
-            onClick={() => onSwitchRole('owner')}
-            className="mt-5 px-5 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-lg transition-colors"
-          >
-            Aktifkan Mode Pemilik Mobil
-          </button>
         </div>
       </section>
     );

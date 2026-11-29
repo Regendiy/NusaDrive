@@ -61,6 +61,8 @@ export interface Booking {
   kycNotes: string;
   baseAmount: number;
   driverAmount: number;
+  promoCode?: string | null;
+  discountAmount?: number;
   taxAmount: number;
   totalAmount: number;
   bookingStatus: 'pending' | 'confirmed' | 'active' | 'completed' | 'cancelled' | string;

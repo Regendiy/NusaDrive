@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Menu, Moon, Sun, X } from 'lucide-react';
 import type { UserProfile } from '../types';
+import { canAccessAdminPortal, canAccessOwnerPortal } from '../utils/accessControl';
 import type { ThemeMode } from '../utils/theme';
 
 export type AppView = 'armada' | 'pelanggan' | 'pemilik' | 'admin';
@@ -29,8 +30,12 @@ export function Navbar({
   const navItems: Array<{ id: AppView; label: string }> = [
     { id: 'armada', label: 'Armada' },
     { id: 'pelanggan', label: 'Pelanggan' },
-    { id: 'pemilik', label: 'Pemilik Mobil' },
-    { id: 'admin', label: 'Admin' },
+    ...(canAccessOwnerPortal(user)
+      ? [{ id: 'pemilik' as const, label: 'Pemilik Mobil' }]
+      : []),
+    ...(canAccessAdminPortal(user)
+      ? [{ id: 'admin' as const, label: 'Admin' }]
+      : []),
   ];
 
   const handleSelect = (view: AppView) => {

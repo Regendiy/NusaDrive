@@ -31,6 +31,11 @@ import {
 } from './utils/theme';
 import { resolveVehicleImageUrl } from './utils/assetImages';
 import { STATIC_BATAM_VEHICLES } from './utils/staticFleet';
+import {
+  canAccessAdminPortal,
+  canAccessOwnerPortal,
+  isOwnerOrAdminPrivileged,
+} from './utils/accessControl';
 
 export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -159,7 +164,9 @@ export default function App() {
       setUserProfile(profile);
 
       const effectiveRole = roleOverride || profile.role;
-      const scopeParam = effectiveRole === 'admin' ? '?scope=all' : '';
+      const hasAdminScope = canAccessAdminPortal({ email: profile.email, role: effectiveRole });
+      const hasOwnerScope = canAccessOwnerPortal({ email: profile.email, role: effectiveRole });
+      const scopeParam = hasAdminScope ? '?scope=all' : '';
 
       const requests: Promise<Response>[] = [
         fetch(`/api/bookings${scopeParam}`, {
@@ -169,7 +176,7 @@ export default function App() {
           headers: { Authorization: `Bearer ${token}` },
         }),
       ];
-      if (effectiveRole === 'owner' || effectiveRole === 'admin') {
+      if (hasOwnerScope) {
         requests.push(
           fetch('/api/owner/bookings', {
             headers: { Authorization: `Bearer ${token}` },
@@ -190,7 +197,7 @@ export default function App() {
       if (obRes && obRes.ok) {
         const obData = await obRes.json();
         setOwnerBookings(obData.bookings || []);
-      } else if (effectiveRole === 'customer') {
+      } else if (!hasOwnerScope) {
         setOwnerBookings([]);
       }
     } catch (err: any) {
@@ -287,6 +294,20 @@ export default function App() {
       }
     };
   }, [fetchAuthenticatedData, fetchVehicles, showToast]);
+
+  useEffect(() => {
+    if (activeView === 'pemilik' && !canAccessOwnerPortal(userProfile)) {
+      setActiveView(userProfile ? 'pelanggan' : 'armada');
+      if (userProfile) {
+        showToast('Akun pelanggan tidak memiliki akses ke halaman Pemilik Mobil.');
+      }
+    } else if (activeView === 'admin' && !canAccessAdminPortal(userProfile)) {
+      setActiveView(userProfile ? 'pelanggan' : 'armada');
+      if (userProfile) {
+        showToast('Akun pelanggan tidak memiliki akses ke halaman Admin.');
+      }
+    }
+  }, [activeView, userProfile, showToast]);
 
   const handleSignIn = async () => {
     try {
@@ -621,9 +642,7 @@ export default function App() {
                 <FleetTrackingMap
                   vehicles={vehicles}
                   theme={theme}
-                  canSimulatePing={
-                    userProfile?.role === 'admin' || userProfile?.role === 'owner'
-                  }
+                  canSimulatePing={isOwnerOrAdminPrivileged(userProfile)}
                   onSimulateVehiclePing={handleSimulateVehiclePing}
                 />
               </div>
@@ -724,20 +743,24 @@ export default function App() {
             >
               Portal Pelanggan
             </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('pemilik')}
-              className="hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              Pemilik Mobil
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('admin')}
-              className="hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              Admin
-            </button>
+            {canAccessOwnerPortal(userProfile) && (
+              <button
+                type="button"
+                onClick={() => setActiveView('pemilik')}
+                className="hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
+              >
+                Pemilik Mobil
+              </button>
+            )}
+            {canAccessAdminPortal(userProfile) && (
+              <button
+                type="button"
+                onClick={() => setActiveView('admin')}
+                className="hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
+              >
+                Admin
+              </button>
+            )}
           </div>
           <p>© {new Date().getFullYear()} NusaDrive Batam. Seluruh hak cipta dilindungi.</p>
         </div>

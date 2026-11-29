@@ -35,6 +35,18 @@ export const BATAM_PROMO_OFFERS: PromotionalOffer[] = [
     validUntilIso: '2026-12-15T23:59:59+07:00',
     targetCategory: 'EV',
   },
+  {
+    id: 'batam-vip-all',
+    seasonLabel: 'Promo Spesial Semua Armada Batam',
+    title: 'Diskon 10% untuk Semua Kategori Mobil Tanpa Minimal Hari',
+    description:
+      'Gunakan langsung saat metode pembayaran untuk potongan sewa instan pada armada MPV, SUV, Sedan, maupun EV.',
+    discountSummary: 'Diskon 10%',
+    promoCode: 'BATAMVIP10',
+    validPeriodLabel: 'Berlaku s/d 31 Des 2026',
+    validUntilIso: '2026-12-31T23:59:59+07:00',
+    targetCategory: 'Semua',
+  },
 ];
 
 export function formatOfferCountdown(

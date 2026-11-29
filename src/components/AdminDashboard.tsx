@@ -20,6 +20,7 @@ import type {
   Vehicle,
   WhatsappNotificationLog,
 } from '../types';
+import { canAccessAdminPortal, isPrivilegedOwnerEmail } from '../utils/accessControl';
 import { formatRupiah } from '../utils/clientPricing';
 import { VEHICLE_CATEGORY_IMAGES } from '../utils/assetImages';
 import type { ThemeMode } from '../utils/theme';
@@ -156,24 +157,17 @@ export function AdminDashboard({
     );
   }
 
-  if (user.role !== 'admin') {
+  if (!canAccessAdminPortal(user)) {
     return (
       <section className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center">
-          <ShieldCheck className="w-8 h-8 text-blue-700 dark:text-blue-400 mx-auto mb-3" />
+          <ShieldCheck className="w-8 h-8 text-amber-600 dark:text-amber-400 mx-auto mb-3" />
           <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
-            Aktifkan Akses Admin
+            Akses Dashboard Admin Dibatasi
           </h1>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto">
-            Akun Anda saat ini berada dalam mode Pelanggan. Aktifkan mode Admin untuk mengelola armada kendaraan, memproses status sewa, dan melihat log notifikasi WhatsApp seluruh pelanggan.
+            Akun <span className="font-mono font-medium">{user.email}</span> terdaftar khusus sebagai Pelanggan dan tidak memiliki izin membuka halaman Admin.
           </p>
-          <button
-            type="button"
-            onClick={() => onSwitchRole('admin')}
-            className="mt-5 px-5 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-lg transition-colors"
-          >
-            Beralih ke Mode Admin
-          </button>
         </div>
       </section>
     );
@@ -221,7 +215,9 @@ export function AdminDashboard({
         {/* 240px Enterprise Sidebar */}
         <aside className="w-full lg:w-60 shrink-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 space-y-1">
           <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800 mb-2">
-            <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">Konsol Admin</p>
+            <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+              {isPrivilegedOwnerEmail(user.email) ? 'Konsol Owner & Admin' : 'Konsol Admin'}
+            </p>
             <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{user.email}</p>
           </div>
           {sidebarItems.map((item) => {
@@ -243,16 +239,6 @@ export function AdminDashboard({
               </button>
             );
           })}
-
-          <div className="pt-2 mt-2 border-t border-slate-100 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={() => onSwitchRole('customer')}
-              className="w-full text-left px-3 py-2 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800"
-            >
-              Lihat sebagai Pelanggan
-            </button>
-          </div>
         </aside>
 
         {/* Main Viewport */}

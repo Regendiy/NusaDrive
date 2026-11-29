@@ -43,6 +43,13 @@ import {
 import { validateKycSubmission } from './src/utils/kycValidation.ts';
 import { computeNextBatamWaypoint } from './src/utils/ownerTelemetry.ts';
 import {
+  canAccessAdminPortal,
+  canAccessOwnerPortal,
+  canSwitchAccountRole,
+  isPrivilegedOwnerEmail,
+} from './src/utils/accessControl.ts';
+import { validateAndCalculatePromoDiscount } from './src/utils/promoPricing.ts';
+import {
   buildZipArchive,
   collectProjectZipEntries,
 } from './src/utils/zipBuilder.ts';
@@ -197,14 +204,19 @@ async function startServer() {
     }
   });
 
-  // Switch workspace role between 'customer', 'owner', and 'admin' for the signed-in user
+  // Switch workspace role for privileged owner accounts only
   app.patch('/api/me/role', requireAuth, async (req: AuthRequest, res) => {
     try {
       const requestedRole = req.body?.role;
       if (requestedRole !== 'admin' && requestedRole !== 'owner' && requestedRole !== 'customer') {
         return res.status(400).json({ error: 'Peran tidak valid.' });
       }
-      await getOrCreateUser(req.user!.uid, req.user!.email || '', req.user!.name);
+      const currentUser = await getOrCreateUser(req.user!.uid, req.user!.email || '', req.user!.name);
+      if (!canSwitchAccountRole(currentUser.email, requestedRole)) {
+        return res.status(403).json({
+          error: 'Akun pelanggan tidak memiliki izin beralih ke mode Pemilik Mobil atau Admin.',
+        });
+      }
       const updated = await updateUserRole(req.user!.uid, requestedRole);
       res.json({ user: updated });
     } catch (error: any) {
@@ -216,8 +228,8 @@ async function startServer() {
   app.post('/api/owner/claim-demo', requireAuth, async (req: AuthRequest, res) => {
     try {
       const currentUser = await getOrCreateUser(req.user!.uid, req.user!.email || '', req.user!.name);
-      if (currentUser.role !== 'owner' && currentUser.role !== 'admin') {
-        return res.status(403).json({ error: 'Aktifkan peran Pemilik Mobil terlebih dahulu.' });
+      if (!canAccessOwnerPortal(currentUser)) {
+        return res.status(403).json({ error: 'Akses khusus Pemilik Mobil terverifikasi.' });
       }
 
       const existingOwn = await listVehiclesByOwner(currentUser.uid);
@@ -245,14 +257,16 @@ async function startServer() {
     }
   });
 
-  // Owner: List bookings for owned vehicles
+  // Owner: List bookings for owned vehicles (or full fleet for privileged owner)
   app.get('/api/owner/bookings', requireAuth, async (req: AuthRequest, res) => {
     try {
       const currentUser = await getOrCreateUser(req.user!.uid, req.user!.email || '', req.user!.name);
-      if (currentUser.role !== 'owner' && currentUser.role !== 'admin') {
+      if (!canAccessOwnerPortal(currentUser)) {
         return res.status(403).json({ error: 'Akses khusus Pemilik Mobil.' });
       }
-      const ownerBookings = await listBookingsForOwner(currentUser.uid);
+      const ownerBookings = isPrivilegedOwnerEmail(currentUser.email)
+        ? await listAllBookings()
+        : await listBookingsForOwner(currentUser.uid);
       res.json({ bookings: ownerBookings });
     } catch (error: any) {
       res.status(500).json({ error: error.message || 'Gagal memuat jadwal unit pemilik.' });
@@ -263,7 +277,7 @@ async function startServer() {
   app.post('/api/vehicles', requireAuth, async (req: AuthRequest, res) => {
     try {
       const currentUser = await getOrCreateUser(req.user!.uid, req.user!.email || '', req.user!.name);
-      if (currentUser.role !== 'admin' && currentUser.role !== 'owner') {
+      if (!canAccessOwnerPortal(currentUser) && !canAccessAdminPortal(currentUser)) {
         return res.status(403).json({ error: 'Hanya admin atau pemilik mobil yang dapat menambah armada.' });
       }
 
@@ -333,8 +347,9 @@ async function startServer() {
         return res.status(404).json({ error: 'Kendaraan tidak ditemukan.' });
       }
 
-      const isAdmin = currentUser.role === 'admin';
-      const isVehicleOwner = currentUser.role === 'owner' && existing.ownerUid === currentUser.uid;
+      const isAdmin = canAccessAdminPortal(currentUser);
+      const isVehicleOwner =
+        canAccessOwnerPortal(currentUser) && existing.ownerUid === currentUser.uid;
       if (!isAdmin && !isVehicleOwner) {
         return res.status(403).json({ error: 'Anda tidak memiliki izin mengubah unit ini.' });
       }
@@ -381,8 +396,9 @@ async function startServer() {
         return res.status(404).json({ error: 'Kendaraan tidak ditemukan.' });
       }
 
-      const isAdmin = currentUser.role === 'admin';
-      const isVehicleOwner = currentUser.role === 'owner' && existing.ownerUid === currentUser.uid;
+      const isAdmin = canAccessAdminPortal(currentUser);
+      const isVehicleOwner =
+        canAccessOwnerPortal(currentUser) && existing.ownerUid === currentUser.uid;
       if (!isAdmin && !isVehicleOwner) {
         return res.status(403).json({ error: 'Hanya admin atau pemilik unit yang dapat memperbarui sinyal GPS.' });
       }
@@ -425,8 +441,8 @@ async function startServer() {
   app.delete('/api/vehicles/:id', requireAuth, async (req: AuthRequest, res) => {
     try {
       const currentUser = await getOrCreateUser(req.user!.uid, req.user!.email || '', req.user!.name);
-      if (currentUser.role !== 'admin') {
-        return res.status(403).json({ error: 'Hanya admin yang dapat menghapus armada.' });
+      if (!canAccessAdminPortal(currentUser)) {
+        return res.status(403).json({ error: 'Hanya admin atau pemilik utama yang dapat menghapus armada.' });
       }
 
       const id = Number(req.params.id);
@@ -445,13 +461,13 @@ async function startServer() {
     }
   });
 
-  // Get bookings (customer's own or all for admin)
+  // Get bookings (customer's own or all for admin/privileged owner)
   app.get('/api/bookings', requireAuth, async (req: AuthRequest, res) => {
     try {
       const currentUser = await getOrCreateUser(req.user!.uid, req.user!.email || '', req.user!.name);
       const scope = req.query.scope;
 
-      if (scope === 'all' && currentUser.role === 'admin') {
+      if (scope === 'all' && canAccessAdminPortal(currentUser)) {
         const all = await listAllBookings();
         return res.json({ bookings: all });
       }
@@ -587,17 +603,17 @@ async function startServer() {
     }
   });
 
-  // Customer automatic payment checkout (verifies ownership, settles atomically, triggers WhatsApp)
+  // Customer automatic payment checkout (verifies ownership, applies promo code server-side, settles atomically, triggers WhatsApp)
   app.post('/api/payments/checkout', requireAuth, async (req: AuthRequest, res) => {
     try {
       const currentUser = await getOrCreateUser(req.user!.uid, req.user!.email || '', req.user!.name);
-      const { bookingId, paymentMethod } = req.body || {};
+      const { bookingId, paymentMethod, promoCode } = req.body || {};
 
       const booking = await getBookingById(Number(bookingId));
       if (!booking) {
         return res.status(404).json({ error: 'Pemesanan tidak ditemukan.' });
       }
-      if (booking.userUid !== currentUser.uid && currentUser.role !== 'admin') {
+      if (booking.userUid !== currentUser.uid && !canAccessAdminPortal(currentUser)) {
         return res.status(403).json({ error: 'Anda tidak memiliki akses ke pemesanan ini.' });
       }
       if (booking.bookingStatus === 'cancelled') {
@@ -605,6 +621,18 @@ async function startServer() {
       }
       if (booking.paymentStatus === 'paid') {
         return res.json({ booking, alreadyPaid: true });
+      }
+
+      const promoCalc = validateAndCalculatePromoDiscount({
+        promoCode: typeof promoCode === 'string' ? promoCode : '',
+        vehicleCategory: booking.vehicle.category,
+        totalDays: booking.totalDays,
+        baseAmount: booking.baseAmount,
+        driverAmount: booking.driverAmount,
+      });
+
+      if (!promoCalc.valid) {
+        return res.status(400).json({ error: promoCalc.error || 'Kode diskon tidak valid.' });
       }
 
       const methodLabel = String(paymentMethod || 'QRIS Otomatis');
@@ -616,6 +644,10 @@ async function startServer() {
         paymentMethod: methodLabel,
         paymentReference,
         paidAt: new Date(),
+        promoCode: promoCalc.normalizedCode,
+        discountAmount: promoCalc.discountAmount,
+        taxAmount: promoCalc.taxAmount,
+        totalAmount: promoCalc.totalAmount,
       });
 
       const notification = await dispatchWhatsappNotification({
@@ -627,7 +659,7 @@ async function startServer() {
         vehicleName: booking.vehicle.name,
         startDate: booking.startDate,
         endDate: booking.endDate,
-        totalAmount: booking.totalAmount,
+        totalAmount: promoCalc.totalAmount,
         pickupLocation: booking.pickupLocation,
         paymentMethod: methodLabel,
       });
@@ -635,7 +667,7 @@ async function startServer() {
       const fullBooking = { ...updated, vehicle: booking.vehicle };
       broadcastRealtimeEvent('booking_updated', fullBooking);
 
-      res.json({ booking: fullBooking, notification });
+      res.json({ booking: fullBooking, notification, promo: promoCalc });
     } catch (error: any) {
       res.status(500).json({ error: error.message || 'Gagal memproses pembayaran otomatis.' });
     }
@@ -708,7 +740,7 @@ async function startServer() {
         return res.status(404).json({ error: 'Pemesanan tidak ditemukan.' });
       }
 
-      if (currentUser.role !== 'admin') {
+      if (!canAccessAdminPortal(currentUser)) {
         if (booking.userUid !== currentUser.uid || nextStatus !== 'cancelled') {
           return res.status(403).json({ error: 'Akses ditolak.' });
         }
@@ -770,9 +802,9 @@ async function startServer() {
         return res.status(404).json({ error: 'Pemesanan tidak ditemukan.' });
       }
 
-      const isAdmin = currentUser.role === 'admin';
+      const isAdmin = canAccessAdminPortal(currentUser);
       const isVehicleOwner =
-        currentUser.role === 'owner' && booking.vehicle.ownerUid === currentUser.uid;
+        canAccessOwnerPortal(currentUser) && booking.vehicle.ownerUid === currentUser.uid;
       if (!isAdmin && !isVehicleOwner) {
         return res.status(403).json({ error: 'Hanya admin atau pemilik mobil terkait yang dapat memverifikasi dokumen.' });
       }
@@ -794,7 +826,7 @@ async function startServer() {
   app.get('/api/notifications', requireAuth, async (req: AuthRequest, res) => {
     try {
       const currentUser = await getOrCreateUser(req.user!.uid, req.user!.email || '', req.user!.name);
-      if (currentUser.role === 'admin' && req.query.scope === 'all') {
+      if (canAccessAdminPortal(currentUser) && req.query.scope === 'all') {
         const logs = await listWhatsappNotifications(60);
         return res.json({ notifications: logs });
       }
@@ -812,8 +844,8 @@ async function startServer() {
   app.post('/api/notifications/resend', requireAuth, async (req: AuthRequest, res) => {
     try {
       const currentUser = await getOrCreateUser(req.user!.uid, req.user!.email || '', req.user!.name);
-      if (currentUser.role !== 'admin') {
-        return res.status(403).json({ error: 'Hanya admin yang dapat mengirim notifikasi manual.' });
+      if (!canAccessAdminPortal(currentUser)) {
+        return res.status(403).json({ error: 'Hanya admin atau pemilik utama yang dapat mengirim notifikasi manual.' });
       }
 
       const booking = await getBookingById(Number(req.body?.bookingId));

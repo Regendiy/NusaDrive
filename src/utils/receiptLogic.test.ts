@@ -93,3 +93,19 @@ test('buildReceiptPlainText includes Batam branding and payment details', () => 
   assert.ok(txt.includes('Toyota Alphard Hybrid'));
   assert.ok(txt.includes('QRIS Otomatis'));
 });
+
+test('computeReceiptSummary and plain text include applied promo discount line when present', () => {
+  const discountedBooking: Booking = {
+    ...sampleBooking,
+    promoCode: 'BATAMVIP10',
+    discountAmount: 300000,
+    taxAmount: 341000,
+    totalAmount: 3441000,
+  };
+  const summary = computeReceiptSummary(discountedBooking);
+  assert.equal(summary.promoCode, 'BATAMVIP10');
+  assert.equal(summary.discountAmount, 300000);
+  const txt = buildReceiptPlainText(discountedBooking);
+  assert.ok(txt.includes('BATAMVIP10'));
+  assert.ok(txt.includes('300.000'));
+});

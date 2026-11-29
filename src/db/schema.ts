@@ -68,6 +68,8 @@ export const bookings = pgTable('bookings', {
   kycNotes: text('kyc_notes').notNull().default(''),
   baseAmount: integer('base_amount').notNull(),
   driverAmount: integer('driver_amount').notNull(),
+  promoCode: text('promo_code').default(''),
+  discountAmount: integer('discount_amount').notNull().default(0),
   taxAmount: integer('tax_amount').notNull(),
   totalAmount: integer('total_amount').notNull(),
   bookingStatus: text('booking_status').notNull().default('pending'), // 'pending' | 'confirmed' | 'active' | 'completed' | 'cancelled'

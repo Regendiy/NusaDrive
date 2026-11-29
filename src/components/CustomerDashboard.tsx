@@ -282,6 +282,11 @@ export function CustomerDashboard({
                       <p className="font-mono text-base font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                         {formatRupiah(booking.totalAmount)}
                       </p>
+                      {booking.discountAmount && booking.discountAmount > 0 ? (
+                        <p className="font-mono text-[11px] font-medium text-emerald-700 dark:text-emerald-400 tabular-nums">
+                          Promo {booking.promoCode}: -{formatRupiah(booking.discountAmount)}
+                        </p>
+                      ) : null}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">

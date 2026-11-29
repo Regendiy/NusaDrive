@@ -155,6 +155,17 @@ export function ReceiptModal({ booking, onClose }: ReceiptModalProps) {
                   {formatRupiah(summary.driverAmount)}
                 </span>
               </div>
+              {summary.discountAmount > 0 && (
+                <div className="flex justify-between text-emerald-700 dark:text-emerald-400 print:text-emerald-700">
+                  <span>
+                    Diskon Promo{' '}
+                    {summary.promoCode ? `(${summary.promoCode})` : ''}
+                  </span>
+                  <span className="font-mono tabular-nums font-medium">
+                    -{formatRupiah(summary.discountAmount)}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between text-slate-600 dark:text-slate-300 print:text-slate-600">
                 <span>PPN 11%</span>
                 <span className="font-mono tabular-nums text-slate-900 dark:text-slate-100 print:text-slate-900">

@@ -11,6 +11,8 @@ export interface ReceiptSummary {
   subtotalAmount: number;
   baseAmount: number;
   driverAmount: number;
+  promoCode: string;
+  discountAmount: number;
   taxAmount: number;
   totalAmount: number;
   paymentMethodLabel: string;
@@ -49,6 +51,8 @@ export function formatReceiptTimestamp(value: string | Date | null | undefined):
 export function computeReceiptSummary(booking: Booking): ReceiptSummary {
   const isPaid = booking.paymentStatus === 'paid';
   const subtotalAmount = booking.baseAmount + booking.driverAmount;
+  const discountAmount = Math.max(0, Number(booking.discountAmount) || 0);
+  const promoCode = (booking.promoCode || '').trim().toUpperCase();
 
   return {
     receiptNumber: formatReceiptNumber(booking),
@@ -60,6 +64,8 @@ export function computeReceiptSummary(booking: Booking): ReceiptSummary {
     subtotalAmount,
     baseAmount: booking.baseAmount,
     driverAmount: booking.driverAmount,
+    promoCode,
+    discountAmount,
     taxAmount: booking.taxAmount,
     totalAmount: booking.totalAmount,
     paymentMethodLabel: booking.paymentMethod || 'Menunggu Pembayaran',
@@ -92,6 +98,9 @@ export function buildReceiptPlainText(booking: Booking): string {
     'RINCIAN BIAYA',
     `Sewa Armada      : ${formatRupiah(summary.baseAmount)}`,
     `Biaya Sopir      : ${formatRupiah(summary.driverAmount)}`,
+    ...(summary.discountAmount > 0
+      ? [`Diskon (${summary.promoCode || 'PROMO'}) : -${formatRupiah(summary.discountAmount)}`]
+      : []),
     `PPN (11%)        : ${formatRupiah(summary.taxAmount)}`,
     `TOTAL DIBAYAR    : ${formatRupiah(summary.totalAmount)}`,
     `Metode Bayar     : ${summary.paymentMethodLabel}`,
