@@ -36,7 +36,17 @@ import {
   isOwnerOrAdminPrivileged,
 } from './utils/accessControl';
 import { isStaticSessionToken } from './utils/staticAuth';
-import { computeNextBatamWaypoint } from './utils/ownerTelemetry';
+import {
+  appendStaticNotification,
+  buildStaticWhatsappLog,
+  createStaticVehicleRecord,
+  getScopedStaticData,
+  loadStaticVehicles,
+  pingStaticVehicleTracking,
+  saveStaticVehicles,
+  updateStaticBookingKyc,
+  updateStaticBookingStatus,
+} from './utils/staticStore';
 
 export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -112,8 +122,16 @@ export default function App() {
   const fetchVehicles = useCallback(async () => {
     setVehiclesLoading(true);
     setVehiclesError(null);
+    const loadLocalFallbackVehicles = () => {
+      const localList = loadStaticVehicles(STATIC_BATAM_VEHICLES).map((v) => ({
+        ...v,
+        imageUrl: resolveVehicleImageUrl(v.imageUrl, v.category),
+      }));
+      setVehicles(localList);
+    };
+
     if (typeof window !== 'undefined' && window.location.hostname.endsWith('.github.io')) {
-      setVehicles(STATIC_BATAM_VEHICLES);
+      loadLocalFallbackVehicles();
       setVehiclesLoading(false);
       return;
     }
@@ -121,7 +139,7 @@ export default function App() {
       const res = await fetch('/api/vehicles');
       const contentType = res.headers.get('content-type') || '';
       if (!res.ok || !contentType.includes('application/json')) {
-        setVehicles(STATIC_BATAM_VEHICLES);
+        loadLocalFallbackVehicles();
         return;
       }
       const data = await res.json();
@@ -134,15 +152,36 @@ export default function App() {
       );
     } catch {
       // Fallback seamlessly to bundled static Batam fleet on static hosting (e.g. GitHub Pages)
-      setVehicles(STATIC_BATAM_VEHICLES);
+      loadLocalFallbackVehicles();
     } finally {
       setVehiclesLoading(false);
     }
   }, []);
 
-  const fetchAuthenticatedData = useCallback(async (roleOverride?: string) => {
-    const token = await getAuthToken();
-    if (!token || isStaticSessionToken(token)) return;
+  const fetchAuthenticatedData = useCallback(
+    async (roleOverride?: string, profileOverride?: UserProfile | null) => {
+      const token = await getAuthToken();
+      if (!token) return;
+
+      if (isStaticSessionToken(token)) {
+        const activeUser = profileOverride ?? userProfile;
+        if (!activeUser) return;
+        const scoped = getScopedStaticData({
+          user: activeUser,
+          roleOverride,
+          defaultVehicles: STATIC_BATAM_VEHICLES,
+        });
+        setBookings(scoped.bookings);
+        setOwnerBookings(scoped.ownerBookings);
+        setNotifications(scoped.notifications);
+        setVehicles(
+          scoped.vehicles.map((v) => ({
+            ...v,
+            imageUrl: resolveVehicleImageUrl(v.imageUrl, v.category),
+          }))
+        );
+        return;
+      }
 
     setBookingsLoading(true);
     setBookingsError(null);
@@ -199,7 +238,7 @@ export default function App() {
     } finally {
       setBookingsLoading(false);
     }
-  }, [getAuthToken]);
+  }, [getAuthToken, userProfile]);
 
   useEffect(() => {
     fetchVehicles();
@@ -305,7 +344,7 @@ export default function App() {
     authTokenRef.current = token;
     setUserProfile(user);
     setShowLoginModal(false);
-    await fetchAuthenticatedData(user.role);
+    await fetchAuthenticatedData(user.role, user);
     connectRealtimeEvents(token);
     showToast(
       isNewRegistration
@@ -333,7 +372,9 @@ export default function App() {
     if (!token) return;
     if (isStaticSessionToken(token)) {
       if (!userProfile || !canSwitchAccountRole(userProfile.email, role)) return;
-      setUserProfile({ ...userProfile, role });
+      const nextUser: UserProfile = { ...userProfile, role };
+      setUserProfile(nextUser);
+      await fetchAuthenticatedData(role, nextUser);
       const label =
         role === 'admin' ? 'Admin' : role === 'owner' ? 'Pemilik Mobil' : 'Pelanggan';
       showToast(`Beralih ke mode ${label}.`);
@@ -350,7 +391,7 @@ export default function App() {
     if (res.ok) {
       const data = await res.json();
       setUserProfile(data.user);
-      await fetchAuthenticatedData(role);
+      await fetchAuthenticatedData(role, data.user);
       const label =
         role === 'admin'
           ? 'Admin'
@@ -366,19 +407,21 @@ export default function App() {
     if (!token) return;
     if (isStaticSessionToken(token) && userProfile) {
       let claimed = 0;
-      setVehicles((prev) =>
-        prev.map((v) => {
-          if (!v.ownerUid && claimed < 2) {
-            claimed += 1;
-            return {
-              ...v,
-              ownerUid: userProfile.uid,
-              ownerName: `${userProfile.name} (Mitra Pemilik)`,
-            };
-          }
-          return v;
-        })
-      );
+      const current = loadStaticVehicles(STATIC_BATAM_VEHICLES);
+      const nextVehicles = current.map((v) => {
+        if (!v.ownerUid && claimed < 2) {
+          claimed += 1;
+          return {
+            ...v,
+            ownerUid: userProfile.uid,
+            ownerName: `${userProfile.name} (Mitra Pemilik)`,
+          };
+        }
+        return v;
+      });
+      saveStaticVehicles(nextVehicles);
+      setVehicles(nextVehicles);
+      await fetchAuthenticatedData(userProfile.role, userProfile);
       showToast('Unit mitra berhasil dihubungkan ke akun Pemilik Mobil Anda.');
       return;
     }
@@ -397,19 +440,22 @@ export default function App() {
     const token = await getAuthToken();
     if (!token) return;
     if (isStaticSessionToken(token)) {
-      setVehicles((prev) =>
-        prev.map((v) => {
-          if (v.id !== vehicleId) return v;
-          const next = computeNextBatamWaypoint({
-            currentLat: v.currentLat,
-            currentLng: v.currentLng,
-            vehicleId: v.id,
-            requestedStatus,
-          });
-          showToast(`GPS ${v.name} diperbarui: ${next.trackingLocationLabel}`);
-          return { ...v, ...next, gpsUpdatedAt: new Date().toISOString() };
-        })
+      const pingResult = pingStaticVehicleTracking({
+        vehicleId,
+        requestedStatus,
+        defaultVehicles: STATIC_BATAM_VEHICLES,
+      });
+      setVehicles(
+        pingResult.vehicles.map((v) => ({
+          ...v,
+          imageUrl: resolveVehicleImageUrl(v.imageUrl, v.category),
+        }))
       );
+      if (pingResult.updated) {
+        showToast(
+          `GPS ${pingResult.updated.name} diperbarui: ${pingResult.updated.trackingLocationLabel}`
+        );
+      }
       return;
     }
     const res = await fetch(`/api/vehicles/${vehicleId}/tracking`, {
@@ -440,6 +486,13 @@ export default function App() {
   ) => {
     const token = await getAuthToken();
     if (!token) return { ok: false, error: 'Sesi otentikasi tidak valid.' };
+    if (isStaticSessionToken(token)) {
+      const updated = updateStaticBookingKyc({ bookingId, kycStatus, kycNotes });
+      if (!updated) return { ok: false, error: 'Pemesanan tidak ditemukan.' };
+      await fetchAuthenticatedData();
+      showToast(`Status verifikasi dokumen diperbarui ke ${kycStatus}.`);
+      return { ok: true };
+    }
     const res = await fetch(`/api/bookings/${bookingId}/kyc`, {
       method: 'PATCH',
       headers: {
@@ -459,7 +512,7 @@ export default function App() {
     setBookingVehicle(null);
     const token = await getAuthToken();
     if (token && isStaticSessionToken(token) && createdBooking) {
-      setBookings((prev) => [createdBooking, ...prev]);
+      await fetchAuthenticatedData();
       setActiveView('pelanggan');
       setPayingBooking(createdBooking);
       showToast('Pemesanan tercatat dan siap dibayar.');
@@ -487,24 +540,6 @@ export default function App() {
     setPayingBooking(null);
     setBookings((prev) => prev.map((b) => (b.id === updatedBooking.id ? updatedBooking : b)));
     setReceiptBooking(updatedBooking);
-    const token = await getAuthToken();
-    if (token && isStaticSessionToken(token)) {
-      const waLog: WhatsappNotificationLog = {
-        id: Date.now(),
-        bookingId: updatedBooking.id,
-        bookingCode: updatedBooking.bookingCode,
-        recipientPhone: updatedBooking.customerWhatsapp,
-        recipientName: updatedBooking.customerName,
-        eventType: 'payment_confirmed',
-        messageBody: `Pembayaran ${updatedBooking.bookingCode} (${updatedBooking.vehicle.name}) lunas via ${updatedBooking.paymentMethod}. Unit siap di ${updatedBooking.pickupLocation}.`,
-        deliveryStatus: 'delivered',
-        providerRef: updatedBooking.paymentReference || 'WA-STATIC',
-        createdAt: new Date().toISOString(),
-      };
-      setNotifications((prev) => [waLog, ...prev]);
-      showToast(`Pembayaran ${updatedBooking.bookingCode} lunas. Struk pembayaran siap!`);
-      return;
-    }
     await fetchAuthenticatedData();
     showToast(`Pembayaran ${updatedBooking.bookingCode} lunas. Struk pembayaran & WhatsApp siap!`);
   };
@@ -513,9 +548,12 @@ export default function App() {
     const token = await getAuthToken();
     if (!token) return;
     if (isStaticSessionToken(token)) {
-      setBookings((prev) =>
-        prev.map((b) => (b.id === bookingId ? { ...b, bookingStatus: 'cancelled' } : b))
-      );
+      updateStaticBookingStatus({
+        bookingId,
+        nextStatus: 'cancelled',
+        defaultVehicles: STATIC_BATAM_VEHICLES,
+      });
+      await fetchAuthenticatedData();
       showToast('Pemesanan dibatalkan.');
       return;
     }
@@ -546,9 +584,27 @@ export default function App() {
     dailyRate: number;
     driverFeePerDay: number;
     imageUrl: string;
+    ownerName?: string;
+    ownerSharePercent?: number;
   }) => {
     const token = await getAuthToken();
     if (!token) return { ok: false, error: 'Sesi otentikasi tidak valid.' };
+    if (isStaticSessionToken(token) && userProfile) {
+      const created = createStaticVehicleRecord({
+        payload,
+        ownerUser: userProfile,
+        defaultVehicles: STATIC_BATAM_VEHICLES,
+      });
+      if (!created.ok) return { ok: false, error: created.error };
+      setVehicles(
+        created.vehicles.map((v) => ({
+          ...v,
+          imageUrl: resolveVehicleImageUrl(v.imageUrl, v.category),
+        }))
+      );
+      showToast(`Unit ${payload.name} ditambahkan ke armada.`);
+      return { ok: true };
+    }
     const res = await fetch('/api/vehicles', {
       method: 'POST',
       headers: {
@@ -567,6 +623,20 @@ export default function App() {
   const handleUpdateVehicleStatus = async (id: number, status: string) => {
     const token = await getAuthToken();
     if (!token) return;
+    if (isStaticSessionToken(token)) {
+      const next = loadStaticVehicles(STATIC_BATAM_VEHICLES).map((v) =>
+        v.id === id ? { ...v, status } : v
+      );
+      saveStaticVehicles(next);
+      setVehicles(
+        next.map((v) => ({
+          ...v,
+          imageUrl: resolveVehicleImageUrl(v.imageUrl, v.category),
+        }))
+      );
+      showToast('Status kendaraan diperbarui.');
+      return;
+    }
     const res = await fetch(`/api/vehicles/${id}`, {
       method: 'PATCH',
       headers: {
@@ -584,6 +654,18 @@ export default function App() {
   const handleDeleteVehicle = async (id: number) => {
     const token = await getAuthToken();
     if (!token) return { ok: false, error: 'Tidak terautentikasi.' };
+    if (isStaticSessionToken(token)) {
+      const next = loadStaticVehicles(STATIC_BATAM_VEHICLES).filter((v) => v.id !== id);
+      saveStaticVehicles(next);
+      setVehicles(
+        next.map((v) => ({
+          ...v,
+          imageUrl: resolveVehicleImageUrl(v.imageUrl, v.category),
+        }))
+      );
+      showToast('Kendaraan berhasil dihapus.');
+      return { ok: true };
+    }
     const res = await fetch(`/api/vehicles/${id}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` },
@@ -598,6 +680,16 @@ export default function App() {
   const handleUpdateBookingStatus = async (id: number, bookingStatus: string) => {
     const token = await getAuthToken();
     if (!token) return;
+    if (isStaticSessionToken(token)) {
+      updateStaticBookingStatus({
+        bookingId: id,
+        nextStatus: bookingStatus,
+        defaultVehicles: STATIC_BATAM_VEHICLES,
+      });
+      await fetchAuthenticatedData();
+      showToast('Status pemesanan diperbarui & notifikasi WhatsApp diproses.');
+      return;
+    }
     const res = await fetch(`/api/bookings/${id}/status`, {
       method: 'PATCH',
       headers: {
@@ -616,6 +708,17 @@ export default function App() {
   const handleResendWhatsapp = async (bookingId: number) => {
     const token = await getAuthToken();
     if (!token) return;
+    if (isStaticSessionToken(token)) {
+      const target = bookings.find((b) => b.id === bookingId);
+      if (target) {
+        appendStaticNotification(
+          buildStaticWhatsappLog({ booking: target, eventType: 'pickup_ready' })
+        );
+        await fetchAuthenticatedData();
+        showToast('Pengingat WhatsApp berhasil dikirim ulang.');
+      }
+      return;
+    }
     const res = await fetch('/api/notifications/resend', {
       method: 'POST',
       headers: {

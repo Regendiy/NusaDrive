@@ -28,6 +28,7 @@ import {
   type PaymentChannelId,
 } from '../utils/paymentGateway';
 import { isStaticSessionToken } from '../utils/staticAuth';
+import { settleStaticBookingPayment } from '../utils/staticStore';
 
 interface PaymentModalProps {
   booking: Booking | null;
@@ -258,19 +259,12 @@ export function PaymentModal({
       setProcessingStage('Memverifikasi mutasi & kode booking...');
 
       if (isStaticSessionToken(token)) {
-        const settled: Booking = {
-          ...booking,
-          paymentStatus: 'paid',
-          bookingStatus: booking.bookingStatus === 'pending' ? 'confirmed' : booking.bookingStatus,
+        const settledResult = settleStaticBookingPayment({
+          booking,
           paymentMethod: channelToSend,
-          paymentReference: `PAY-${Math.random().toString(16).slice(2, 10).toUpperCase()}`,
-          paidAt: new Date().toISOString(),
-          promoCode: promoPreview.normalizedCode,
-          discountAmount: promoPreview.discountAmount,
-          taxAmount: promoPreview.taxAmount,
-          totalAmount: promoPreview.totalAmount,
-        };
-        onPaymentSuccess(settled);
+          promoCode: appliedPromoCode,
+        });
+        onPaymentSuccess(settledResult.booking);
         return;
       }
 

@@ -28,6 +28,10 @@ import {
   isStaticHostingHostname,
   isStaticSessionToken,
 } from '../utils/staticAuth';
+import {
+  createStaticBookingEntry,
+  loadStaticBookings,
+} from '../utils/staticStore';
 
 interface BookingModalProps {
   vehicle: Vehicle | null;
@@ -86,24 +90,44 @@ export function BookingModal({
 
   useEffect(() => {
     if (!vehicle) return;
+    const readStaticOccupied = () => {
+      const staticOccupied = loadStaticBookings()
+        .filter(
+          (b) =>
+            b.vehicleId === vehicle.id &&
+            ['pending', 'confirmed', 'active'].includes(b.bookingStatus)
+        )
+        .map((b) => ({
+          startDate: b.startDate,
+          endDate: b.endDate,
+          bookingStatus: b.bookingStatus,
+        }));
+      setBookedDates(staticOccupied);
+    };
+
     if (typeof window !== 'undefined' && isStaticHostingHostname(window.location.hostname)) {
-      setBookedDates([]);
+      readStaticOccupied();
       return;
     }
     let active = true;
     fetch(`/api/vehicles/${vehicle.id}/booked-dates`)
       .then((res) => {
         const contentType = res.headers.get('content-type') || '';
-        if (!res.ok || !contentType.includes('application/json')) return { bookedDates: [] };
+        if (!res.ok || !contentType.includes('application/json')) {
+          return { bookedDates: null };
+        }
         return res.json();
       })
       .then((data) => {
-        if (active && Array.isArray(data.bookedDates)) {
+        if (!active) return;
+        if (Array.isArray(data.bookedDates)) {
           setBookedDates(data.bookedDates);
+        } else {
+          readStaticOccupied();
         }
       })
       .catch(() => {
-        if (active) setBookedDates([]);
+        if (active) readStaticOccupied();
       });
     return () => {
       active = false;
@@ -234,6 +258,7 @@ export function BookingModal({
           createdAt: new Date().toISOString(),
           vehicle,
         };
+        createStaticBookingEntry({ booking: staticBooking });
         onBookingCreated(staticBooking.id, staticBooking);
         return;
       }
