@@ -1,18 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  AdvancedMarker,
-  APILoadingStatus,
-  InfoWindow,
-  Map as GoogleMap,
-  Pin,
-  useAdvancedMarkerRef,
-  useApiLoadingStatus,
-  useMap,
-} from '@vis.gl/react-google-maps';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import L from 'leaflet';
 import {
   Compass,
   Gauge,
-  MapPin,
   Minus,
   Navigation,
   Plus,
@@ -21,6 +11,12 @@ import {
 } from 'lucide-react';
 import type { Vehicle } from '../types';
 import type { ThemeMode } from '../utils/theme';
+import {
+  BATAM_CENTER,
+  BATAM_DEFAULT_ZOOM,
+  type MapLayerType,
+  resolveMapTileConfig,
+} from '../utils/batamPlaces';
 
 interface FleetTrackingMapProps {
   vehicles: Vehicle[];
@@ -31,212 +27,83 @@ interface FleetTrackingMapProps {
   onSimulateVehiclePing?: (vehicleId: number, requestedStatus?: string) => Promise<void>;
 }
 
-const BATAM_CENTER = { lat: 1.118, lng: 104.055 };
-const DEFAULT_ZOOM = 12;
+function createVehiclePinIcon(isSelected: boolean, isMoving: boolean): L.DivIcon {
+  const fill = isSelected ? '#1d4ed8' : isMoving ? '#15803d' : '#0f172a';
+  const stroke = isSelected ? '#1e3a8a' : isMoving ? '#14532d' : '#334155';
+  const size = isSelected ? 34 : 28;
+  const height = Math.round(size * 1.25);
 
-interface TrackingMarkerProps {
-  vehicle: Vehicle;
-  isSelected: boolean;
-  canSimulatePing?: boolean;
-  simulatingId: number | null;
-  onSelect: (id: number) => void;
-  onClose: () => void;
-  onPing: (id: number, status?: string) => Promise<void>;
+  const svg = `
+    <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${height}" viewBox="0 0 28 36" fill="none">
+      <path d="M14 1C6.82 1 1 6.82 1 14c0 9.6 11.4 20.1 12.2 20.8a1.2 1.2 0 0 0 1.6 0C15.6 34.1 27 23.6 27 14 27 6.82 21.18 1 14 1Z" fill="${fill}" stroke="${stroke}" stroke-width="1.8"/>
+      <circle cx="14" cy="13.5" r="4.8" fill="#ffffff"/>
+    </svg>
+  `.trim();
+
+  return L.divIcon({
+    html: svg,
+    className: 'nusadrive-leaflet-pin',
+    iconSize: [size, height],
+    iconAnchor: [size / 2, height - 2],
+    popupAnchor: [0, -(height - 4)],
+  });
 }
 
-function VehicleGpsMarker({
-  vehicle,
-  isSelected,
-  canSimulatePing,
-  simulatingId,
-  onSelect,
-  onClose,
-  onPing,
-}: TrackingMarkerProps) {
-  const [markerRef, marker] = useAdvancedMarkerRef();
-  const lat = Number(vehicle.currentLat) || 1.1286;
-  const lng = Number(vehicle.currentLng) || 104.0539;
+function buildVehiclePopupElement(
+  vehicle: Vehicle,
+  canSimulatePing: boolean,
+  simulatingId: number | null,
+  onPing: (id: number, status?: string) => Promise<void>
+): HTMLElement {
   const isMoving = vehicle.trackingStatus === 'en_route';
+  const wrapper = document.createElement('div');
+  wrapper.className = 'p-1 min-w-[210px] max-w-[250px] space-y-2';
 
-  return (
-    <>
-      <AdvancedMarker
-        ref={markerRef}
-        position={{ lat, lng }}
-        title={`${vehicle.name} (${vehicle.plateNumber})`}
-        onClick={() => onSelect(vehicle.id)}
-      >
-        <Pin
-          background={isSelected ? '#1d4ed8' : isMoving ? '#15803d' : '#0f172a'}
-          borderColor={isSelected ? '#1e3a8a' : isMoving ? '#14532d' : '#334155'}
-          glyphColor="#ffffff"
-          scale={isSelected ? 1.25 : 1.05}
-        />
-      </AdvancedMarker>
+  const header = document.createElement('div');
+  const titleEl = document.createElement('p');
+  titleEl.className = 'font-display text-sm font-bold leading-snug text-slate-900 dark:text-slate-100';
+  titleEl.textContent = vehicle.name;
 
-      {isSelected && marker && (
-        <InfoWindow anchor={marker} maxWidth={260} onCloseClick={onClose}>
-          <div className="p-1 text-slate-900 space-y-2">
-            <div>
-              <p className="font-display text-sm font-bold leading-snug">{vehicle.name}</p>
-              <p className="font-mono text-[11px] text-slate-600 mt-0.5">
-                {vehicle.plateNumber} · {vehicle.ownerName || 'Mitra Batam'}
-              </p>
-            </div>
-            <div className="text-xs text-slate-700 space-y-0.5">
-              <p>
-                <strong>Lokasi:</strong> {vehicle.trackingLocationLabel || 'Pool Batam Centre'}
-              </p>
-              <p className="font-mono tabular-nums">
-                <strong>Status:</strong>{' '}
-                {isMoving
-                  ? `Bergerak (${vehicle.currentSpeedKmh || 0} km/j)`
-                  : 'Parkir / Standby'}
-              </p>
-            </div>
-            {canSimulatePing && (
-              <button
-                type="button"
-                disabled={simulatingId === vehicle.id}
-                onClick={() => onPing(vehicle.id)}
-                className="w-full px-3 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md transition-colors"
-              >
-                {simulatingId === vehicle.id
-                  ? 'Memperbarui GPS...'
-                  : 'Simulasi Pergerakan GPS'}
-              </button>
-            )}
-          </div>
-        </InfoWindow>
-      )}
-    </>
-  );
-}
+  const subEl = document.createElement('p');
+  subEl.className = 'font-mono text-[11px] text-slate-600 dark:text-slate-400 mt-0.5';
+  subEl.textContent = `${vehicle.plateNumber} · ${vehicle.ownerName || 'Mitra Batam'}`;
+  header.appendChild(titleEl);
+  header.appendChild(subEl);
 
-interface FleetGoogleMapCanvasProps {
-  filteredVehicles: Vehicle[];
-  theme: ThemeMode;
-  selectedId: number | null;
-  canSimulatePing?: boolean;
-  simulatingId: number | null;
-  focusTarget: { lat: number; lng: number; nonce: number } | null;
-  onSelect: (id: number) => void;
-  onClose: () => void;
-  onPing: (id: number, status?: string) => Promise<void>;
-  onZoomChange: (zoom: number) => void;
-}
+  const infoBox = document.createElement('div');
+  infoBox.className = 'text-xs text-slate-700 dark:text-slate-300 space-y-0.5';
 
-function FleetGoogleMapCanvas({
-  filteredVehicles,
-  theme,
-  selectedId,
-  canSimulatePing,
-  simulatingId,
-  focusTarget,
-  onSelect,
-  onClose,
-  onPing,
-  onZoomChange,
-}: FleetGoogleMapCanvasProps) {
-  const map = useMap('fleet-tracking-map');
-  const apiStatus = useApiLoadingStatus();
-  const [zoom, setZoom] = useState(DEFAULT_ZOOM);
+  const locLine = document.createElement('p');
+  locLine.textContent = `Lokasi: ${vehicle.trackingLocationLabel || 'Pool Batam Centre'}`;
 
-  useEffect(() => {
-    if (apiStatus === APILoadingStatus.AUTH_FAILURE) {
-      window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
-    }
-  }, [apiStatus]);
+  const statusLine = document.createElement('p');
+  statusLine.className = 'font-mono tabular-nums';
+  statusLine.textContent = isMoving
+    ? `Status: Bergerak (${vehicle.currentSpeedKmh || 0} km/j)`
+    : 'Status: Parkir / Standby';
 
-  useEffect(() => {
-    if (focusTarget && map) {
-      map.panTo({ lat: focusTarget.lat, lng: focusTarget.lng });
-      map.setZoom(14);
-      setZoom(14);
-      onZoomChange(14);
-    }
-  }, [focusTarget, map, onZoomChange]);
+  infoBox.appendChild(locLine);
+  infoBox.appendChild(statusLine);
 
-  return (
-    <div
-      data-testid="fleet-tracking-map"
-      className="w-full h-[440px] rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 relative"
-    >
-      <GoogleMap
-        id="fleet-tracking-map"
-        mapId="DEMO_MAP_ID"
-        colorScheme={theme === 'dark' ? 'DARK' : 'LIGHT'}
-        defaultCenter={BATAM_CENTER}
-        defaultZoom={DEFAULT_ZOOM}
-        gestureHandling="greedy"
-        zoomControl={false}
-        mapTypeControl={false}
-        streetViewControl={false}
-        fullscreenControl={true}
-        internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-        onCameraChanged={(ev) => {
-          setZoom(ev.detail.zoom);
-          onZoomChange(ev.detail.zoom);
-        }}
-        className="w-full h-full"
-      >
-        {filteredVehicles.map((v) => (
-          <VehicleGpsMarker
-            key={v.id}
-            vehicle={v}
-            isSelected={selectedId === v.id}
-            canSimulatePing={canSimulatePing}
-            simulatingId={simulatingId}
-            onSelect={onSelect}
-            onClose={onClose}
-            onPing={onPing}
-          />
-        ))}
-      </GoogleMap>
+  wrapper.appendChild(header);
+  wrapper.appendChild(infoBox);
 
-      <div className="absolute bottom-6 right-3 z-10 flex flex-col gap-1.5">
-        <button
-          type="button"
-          aria-label="Perbesar peta pelacakan"
-          onClick={() => {
-            const next = Math.min(18, Math.round(map?.getZoom() ?? zoom) + 1);
-            map?.setZoom(next);
-            setZoom(next);
-            onZoomChange(next);
-          }}
-          className="w-10 h-10 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg shadow-sm flex items-center justify-center text-slate-800 dark:text-slate-100"
-        >
-          <Plus className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          aria-label="Perkecil peta pelacakan"
-          onClick={() => {
-            const next = Math.max(10, Math.round(map?.getZoom() ?? zoom) - 1);
-            map?.setZoom(next);
-            setZoom(next);
-            onZoomChange(next);
-          }}
-          className="w-10 h-10 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg shadow-sm flex items-center justify-center text-slate-800 dark:text-slate-100"
-        >
-          <Minus className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          aria-label="Pusatkan peta pelacakan Batam"
-          onClick={() => {
-            map?.panTo(BATAM_CENTER);
-            map?.setZoom(DEFAULT_ZOOM);
-            setZoom(DEFAULT_ZOOM);
-            onZoomChange(DEFAULT_ZOOM);
-          }}
-          className="w-10 h-10 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg shadow-sm flex items-center justify-center text-blue-700 dark:text-blue-400"
-        >
-          <RotateCcw className="w-4 h-4" />
-        </button>
-      </div>
-    </div>
-  );
+  if (canSimulatePing) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.disabled = simulatingId === vehicle.id;
+    btn.className =
+      'w-full px-3 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md transition-colors cursor-pointer disabled:opacity-60';
+    btn.textContent =
+      simulatingId === vehicle.id ? 'Memperbarui GPS...' : 'Simulasi Pergerakan GPS';
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      void onPing(vehicle.id);
+    });
+    wrapper.appendChild(btn);
+  }
+
+  return wrapper;
 }
 
 export function FleetTrackingMap({
@@ -247,17 +114,18 @@ export function FleetTrackingMap({
   canSimulatePing = false,
   onSimulateVehiclePing,
 }: FleetTrackingMapProps) {
-  const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
+  const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const mapInstanceRef = useRef<L.Map | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const markerLayerRef = useRef<L.LayerGroup | null>(null);
+  const markerMapRef = useRef<Map<number, L.Marker>>(new Map());
+  const pendingPopupVehicleIdRef = useRef<number | null>(null);
 
   const [statusFilter, setStatusFilter] = useState<'all' | 'en_route' | 'parked'>('all');
-  const [selectedId, setSelectedId] = useState<number | null>(
-    vehicles[0]?.id ?? null
-  );
+  const [selectedId, setSelectedId] = useState<number | null>(vehicles[0]?.id ?? null);
   const [simulatingId, setSimulatingId] = useState<number | null>(null);
-  const [zoom, setZoom] = useState(DEFAULT_ZOOM);
-  const [focusTarget, setFocusTarget] = useState<{ lat: number; lng: number; nonce: number } | null>(
-    null
-  );
+  const [zoom, setZoom] = useState(BATAM_DEFAULT_ZOOM);
+  const [mapTypeId, setMapTypeId] = useState<MapLayerType>('roadmap');
 
   const filteredVehicles = useMemo(() => {
     if (statusFilter === 'all') return vehicles;
@@ -273,22 +141,125 @@ export function FleetTrackingMap({
     }
   }, [filteredVehicles, selectedId]);
 
+  const handlePing = useCallback(
+    async (vehicleId: number, requestedStatus?: string) => {
+      if (!onSimulateVehiclePing) return;
+      setSimulatingId(vehicleId);
+      try {
+        await onSimulateVehiclePing(vehicleId, requestedStatus);
+      } finally {
+        setSimulatingId(null);
+      }
+    },
+    [onSimulateVehiclePing]
+  );
+
+  // Initialize Leaflet tracking map once
+  useEffect(() => {
+    const container = mapContainerRef.current;
+    if (!container || mapInstanceRef.current) return;
+
+    const map = L.map(container, {
+      center: [BATAM_CENTER.lat, BATAM_CENTER.lng],
+      zoom: BATAM_DEFAULT_ZOOM,
+      minZoom: 10,
+      maxZoom: 18,
+      zoomControl: false,
+      attributionControl: true,
+    });
+
+    const markersGroup = L.layerGroup().addTo(map);
+    map.on('zoomend', () => {
+      setZoom(map.getZoom());
+    });
+
+    mapInstanceRef.current = map;
+    markerLayerRef.current = markersGroup;
+
+    return () => {
+      markerMapRef.current.clear();
+      map.remove();
+      mapInstanceRef.current = null;
+      tileLayerRef.current = null;
+      markerLayerRef.current = null;
+    };
+  }, []);
+
+  // Sync map tiles with theme and layer selector
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+
+    if (tileLayerRef.current) {
+      map.removeLayer(tileLayerRef.current);
+      tileLayerRef.current = null;
+    }
+
+    const tileConfig = resolveMapTileConfig(mapTypeId, theme);
+    const layer = L.tileLayer(tileConfig.url, {
+      attribution: tileConfig.attribution,
+      maxZoom: tileConfig.maxZoom,
+      ...(tileConfig.subdomains ? { subdomains: tileConfig.subdomains } : {}),
+      ...(tileConfig.className ? { className: tileConfig.className } : {}),
+    });
+    layer.addTo(map);
+    tileLayerRef.current = layer;
+  }, [mapTypeId, theme]);
+
+  // Sync live vehicle markers
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    const layerGroup = markerLayerRef.current;
+    if (!map || !layerGroup) return;
+
+    layerGroup.clearLayers();
+    markerMapRef.current.clear();
+
+    filteredVehicles.forEach((v) => {
+      const lat = Number(v.currentLat) || 1.1286;
+      const lng = Number(v.currentLng) || 104.0539;
+      const isSelected = selectedId === v.id;
+      const isMoving = v.trackingStatus === 'en_route';
+
+      const marker = L.marker([lat, lng], {
+        icon: createVehiclePinIcon(isSelected, isMoving),
+        title: `${v.name} (${v.plateNumber})`,
+      });
+
+      marker.bindPopup(
+        () => buildVehiclePopupElement(v, canSimulatePing, simulatingId, handlePing),
+        { maxWidth: 270 }
+      );
+
+      marker.on('click', () => {
+        pendingPopupVehicleIdRef.current = v.id;
+        setSelectedId(v.id);
+      });
+
+      marker.addTo(layerGroup);
+      markerMapRef.current.set(v.id, marker);
+    });
+
+    if (pendingPopupVehicleIdRef.current !== null) {
+      const targetMarker = markerMapRef.current.get(pendingPopupVehicleIdRef.current);
+      if (targetMarker) {
+        targetMarker.openPopup();
+      }
+      pendingPopupVehicleIdRef.current = null;
+    }
+  }, [filteredVehicles, selectedId, canSimulatePing, simulatingId, handlePing]);
+
   const focusVehicle = useCallback((v: Vehicle) => {
+    pendingPopupVehicleIdRef.current = v.id;
     setSelectedId(v.id);
     const lat = Number(v.currentLat) || BATAM_CENTER.lat;
     const lng = Number(v.currentLng) || BATAM_CENTER.lng;
-    setFocusTarget({ lat, lng, nonce: Date.now() });
-  }, []);
-
-  const handlePing = async (vehicleId: number, requestedStatus?: string) => {
-    if (!onSimulateVehiclePing) return;
-    setSimulatingId(vehicleId);
-    try {
-      await onSimulateVehiclePing(vehicleId, requestedStatus);
-    } finally {
-      setSimulatingId(null);
+    const map = mapInstanceRef.current;
+    if (map) {
+      map.setView([lat, lng], 14, { animate: true });
+      setZoom(14);
     }
-  };
+  }, []);
 
   return (
     <div
@@ -442,32 +413,84 @@ export function FleetTrackingMap({
           )}
         </div>
 
-        {/* Interactive Google Map Canvas */}
+        {/* Interactive Leaflet Map Canvas */}
         <div className="lg:col-span-8 relative">
-          {!apiKey ? (
-            <div className="h-[440px] rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-6 text-center">
-              <MapPin className="w-8 h-8 text-slate-400 dark:text-slate-500 mb-2" />
-              <p className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Peta Pelacakan Memerlukan Kunci Google Maps Platform
-              </p>
-              <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 max-w-md">
-                Daftar lokasi dan kecepatan unit tetap aktif secara penuh di panel sebelah kiri.
-              </p>
+          <div
+            data-testid="fleet-tracking-map"
+            className="isolate z-0 w-full h-[440px] rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 relative"
+          >
+            <div ref={mapContainerRef} className="w-full h-full" />
+
+            <div className="absolute top-3 left-3 z-[401] flex items-center gap-1.5 bg-white/95 dark:bg-slate-900/95 backdrop-blur border border-slate-200 dark:border-slate-700 rounded-lg p-1 shadow-sm">
+              <button
+                type="button"
+                onClick={() => setMapTypeId('roadmap')}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  mapTypeId === 'roadmap'
+                    ? 'bg-slate-900 dark:bg-blue-600 text-white'
+                    : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                Peta Jalan
+              </button>
+              <button
+                type="button"
+                onClick={() => setMapTypeId('satellite')}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  mapTypeId === 'satellite'
+                    ? 'bg-slate-900 dark:bg-blue-600 text-white'
+                    : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                Satelit
+              </button>
             </div>
-          ) : (
-            <FleetGoogleMapCanvas
-              filteredVehicles={filteredVehicles}
-              theme={theme}
-              selectedId={selectedId}
-              canSimulatePing={canSimulatePing}
-              simulatingId={simulatingId}
-              focusTarget={focusTarget}
-              onSelect={(id) => setSelectedId(id)}
-              onClose={() => setSelectedId(null)}
-              onPing={handlePing}
-              onZoomChange={setZoom}
-            />
-          )}
+
+            <div className="absolute bottom-8 right-3 z-[401] flex flex-col gap-1.5">
+              <button
+                type="button"
+                aria-label="Perbesar peta pelacakan"
+                onClick={() => {
+                  const map = mapInstanceRef.current;
+                  if (!map) return;
+                  const next = Math.min(18, Math.round(map.getZoom()) + 1);
+                  map.setZoom(next);
+                  setZoom(next);
+                }}
+                className="w-10 h-10 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg shadow-sm flex items-center justify-center text-slate-800 dark:text-slate-100"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Perkecil peta pelacakan"
+                onClick={() => {
+                  const map = mapInstanceRef.current;
+                  if (!map) return;
+                  const next = Math.max(10, Math.round(map.getZoom()) - 1);
+                  map.setZoom(next);
+                  setZoom(next);
+                }}
+                className="w-10 h-10 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg shadow-sm flex items-center justify-center text-slate-800 dark:text-slate-100"
+              >
+                <Minus className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Pusatkan peta pelacakan Batam"
+                onClick={() => {
+                  const map = mapInstanceRef.current;
+                  setZoom(BATAM_DEFAULT_ZOOM);
+                  map?.setView([BATAM_CENTER.lat, BATAM_CENTER.lng], BATAM_DEFAULT_ZOOM, {
+                    animate: true,
+                  });
+                }}
+                className="w-10 h-10 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg shadow-sm flex items-center justify-center text-blue-700 dark:text-blue-400"
+              >
+                <RotateCcw className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
 
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
             <span className="inline-flex items-center gap-1.5">
