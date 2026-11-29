@@ -1,10 +1,10 @@
-import { Response } from 'express';
+import type { Response } from 'express';
 import crypto from 'node:crypto';
 import { insertWhatsappNotification } from '../db/queries.ts';
 import {
   buildWhatsappMessage,
   parseValidGatewayUrl,
-  WhatsappEventType,
+  type WhatsappEventType,
 } from '../utils/rentalLogic.ts';
 
 interface SseClient {

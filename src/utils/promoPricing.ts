@@ -1,4 +1,4 @@
-import { BATAM_PROMO_OFFERS } from './promotionalOffers';
+import { BATAM_PROMO_OFFERS } from './promotionalOffers.ts';
 
 export interface PromoCalculationInput {
   promoCode?: string | null;

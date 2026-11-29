@@ -3,9 +3,8 @@ import express from 'express';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { createServer as createViteServer } from 'vite';
 import { adminAuth } from './src/lib/firebase-admin.ts';
-import { AuthRequest, requireAuth } from './src/middleware/auth.ts';
+import { type AuthRequest, requireAuth } from './src/middleware/auth.ts';
 import {
   createBookingRecord,
   createVehicle,
@@ -54,7 +53,7 @@ import {
   collectProjectZipEntries,
 } from './src/utils/zipBuilder.ts';
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET || 'nusadrive-auto-payment-secret';
 
 async function startServer() {
@@ -874,6 +873,7 @@ async function startServer() {
 
   // Vite dev middleware vs static production build
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
