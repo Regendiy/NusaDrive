@@ -166,7 +166,7 @@ export function AdminDashboard({
             Akses Dashboard Admin Dibatasi
           </h1>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto">
-            Akun <span className="font-mono font-medium">{user.email}</span> terdaftar khusus sebagai Pelanggan dan tidak memiliki izin membuka halaman Admin.
+            Akun <span className="font-mono font-medium">@{user.username || user.name}</span> terdaftar khusus sebagai Pelanggan dan tidak memiliki izin membuka halaman Admin.
           </p>
         </div>
       </section>
@@ -218,7 +218,9 @@ export function AdminDashboard({
             <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
               {isPrivilegedOwnerEmail(user.email) ? 'Konsol Owner & Admin' : 'Konsol Admin'}
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{user.email}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+              @{user.username || user.name}
+            </p>
           </div>
           {sidebarItems.map((item) => {
             const Icon = item.icon;

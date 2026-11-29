@@ -227,8 +227,11 @@ async function startServer() {
       const check = validateRegistrationInput({
         name: String(req.body?.name || ''),
         username: String(req.body?.username || ''),
-        email: String(req.body?.email || ''),
+        email: typeof req.body?.email === 'string' ? req.body.email : undefined,
         password: String(req.body?.password || ''),
+        confirmPassword:
+          typeof req.body?.confirmPassword === 'string' ? req.body.confirmPassword : undefined,
+        phone: typeof req.body?.phone === 'string' ? req.body.phone : undefined,
       });
       if (!check.valid) {
         return res.status(400).json({ error: check.error });
@@ -240,7 +243,11 @@ async function startServer() {
       }
       const existingEmail = await getUserByEmail(check.cleanEmail!);
       if (existingEmail) {
-        return res.status(409).json({ error: 'Email sudah terdaftar. Silakan masuk dengan akun Anda.' });
+        return res.status(409).json({
+          error: check.hasExplicitEmail
+            ? 'Email sudah terdaftar. Silakan masuk dengan akun Anda.'
+            : 'Username sudah terdaftar. Silakan pilih username lain.',
+        });
       }
 
       const uid = `cust-${crypto.randomUUID()}`;
@@ -250,6 +257,7 @@ async function startServer() {
         username: check.cleanUsername!,
         email: check.cleanEmail!,
         name: check.cleanName!,
+        phone: check.cleanPhone || '',
         passwordHash,
       });
 

@@ -8,7 +8,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import type { UserProfile, Vehicle } from '../types';
+import type { Booking, UserProfile, Vehicle } from '../types';
 import {
   addDaysIsoDate,
   BATAM_PICKUP_LOCATIONS,
@@ -24,6 +24,10 @@ import {
   BATAM_RENTAL_REQUIREMENTS,
   validateKycSubmission,
 } from '../utils/kycValidation';
+import {
+  isStaticHostingHostname,
+  isStaticSessionToken,
+} from '../utils/staticAuth';
 
 interface BookingModalProps {
   vehicle: Vehicle | null;
@@ -34,7 +38,7 @@ interface BookingModalProps {
   getAuthToken: () => Promise<string | null>;
   onSignIn: () => void;
   onClose: () => void;
-  onBookingCreated: (bookingId: number) => void;
+  onBookingCreated: (bookingId: number, createdBooking?: Booking) => void;
 }
 
 export function BookingModal({
@@ -82,9 +86,17 @@ export function BookingModal({
 
   useEffect(() => {
     if (!vehicle) return;
+    if (typeof window !== 'undefined' && isStaticHostingHostname(window.location.hostname)) {
+      setBookedDates([]);
+      return;
+    }
     let active = true;
     fetch(`/api/vehicles/${vehicle.id}/booked-dates`)
-      .then((res) => res.json())
+      .then((res) => {
+        const contentType = res.headers.get('content-type') || '';
+        if (!res.ok || !contentType.includes('application/json')) return { bookedDates: [] };
+        return res.json();
+      })
       .then((data) => {
         if (active && Array.isArray(data.bookedDates)) {
           setBookedDates(data.bookedDates);
@@ -183,6 +195,49 @@ export function BookingModal({
 
     setSubmitting(true);
     try {
+      if (isStaticSessionToken(token)) {
+        const bookingId = Math.floor(Date.now() % 1_000_000_000);
+        const randomCode = String(bookingId).slice(-6);
+        const staticBooking: Booking = {
+          id: bookingId,
+          bookingCode: `ND-BTM-${randomCode}`,
+          userUid: user.uid,
+          customerName: customerName.trim() || user.name,
+          customerEmail: user.email,
+          customerWhatsapp: waCheck.formatted,
+          vehicleId: vehicle.id,
+          startDate,
+          endDate,
+          totalDays: pricing.totalDays,
+          withDriver,
+          pickupLocation,
+          notes: notes.trim(),
+          ktpNumber: kycCheck.normalizedNik || '',
+          ktpPhotoData,
+          kkPhotoData,
+          simPhotoData,
+          selfiePhotoData,
+          termsAccepted: true,
+          kycStatus: 'pending',
+          kycNotes: '',
+          baseAmount: pricing.baseAmount,
+          driverAmount: pricing.driverAmount,
+          promoCode: '',
+          discountAmount: 0,
+          taxAmount: pricing.taxAmount,
+          totalAmount: pricing.totalAmount,
+          bookingStatus: 'pending',
+          paymentStatus: 'unpaid',
+          paymentMethod: '',
+          paymentReference: '',
+          paidAt: null,
+          createdAt: new Date().toISOString(),
+          vehicle,
+        };
+        onBookingCreated(staticBooking.id, staticBooking);
+        return;
+      }
+
       const res = await fetch('/api/bookings', {
         method: 'POST',
         headers: {
@@ -214,7 +269,7 @@ export function BookingModal({
         return;
       }
 
-      onBookingCreated(payload.booking.id);
+      onBookingCreated(payload.booking.id, payload.booking);
     } catch {
       setErrorMsg('Terjadi gangguan jaringan saat membuat pemesanan.');
     } finally {

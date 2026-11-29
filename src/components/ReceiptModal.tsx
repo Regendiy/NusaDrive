@@ -101,7 +101,9 @@ export function ReceiptModal({ booking, onClose }: ReceiptModalProps) {
               <div className="space-y-1">
                 <p className="text-xs font-medium text-slate-500 dark:text-slate-400 print:text-slate-500">Data Penyewa</p>
                 <p className="font-semibold text-slate-900 dark:text-slate-100 print:text-slate-900">{booking.customerName}</p>
-                <p className="text-xs text-slate-600 dark:text-slate-300 break-all print:text-slate-600">{booking.customerEmail}</p>
+                {booking.customerEmail && !booking.customerEmail.endsWith('.local') && (
+                  <p className="text-xs text-slate-600 dark:text-slate-300 break-all print:text-slate-600">{booking.customerEmail}</p>
+                )}
                 <p className="font-mono text-xs text-slate-600 dark:text-slate-300 tabular-nums print:text-slate-600">
                   +{booking.customerWhatsapp}
                 </p>

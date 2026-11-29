@@ -103,6 +103,7 @@ export async function createCustomerAccount(params: {
   username: string;
   email: string;
   name: string;
+  phone?: string;
   passwordHash: string;
 }) {
   try {
@@ -114,6 +115,7 @@ export async function createCustomerAccount(params: {
         username: params.username.trim(),
         email: normalizedEmail,
         name: params.name.trim(),
+        phone: (params.phone || '').trim(),
         role: 'customer',
         passwordHash: params.passwordHash,
       })

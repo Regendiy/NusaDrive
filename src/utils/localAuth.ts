@@ -92,14 +92,25 @@ export function findBuiltInAccount(username: string): BuiltInAccountConfig | nul
 export function validateRegistrationInput(input: {
   name: string;
   username: string;
-  email: string;
+  email?: string;
   password: string;
-}): { valid: boolean; error?: string; cleanUsername?: string; cleanEmail?: string; cleanName?: string } {
+  confirmPassword?: string;
+  phone?: string;
+}): {
+  valid: boolean;
+  error?: string;
+  cleanUsername?: string;
+  cleanEmail?: string;
+  cleanName?: string;
+  cleanPhone?: string;
+  hasExplicitEmail?: boolean;
+} {
   const cleanName = String(input.name || '').trim();
   const cleanUsername = String(input.username || '').trim();
   const normalizedUsername = normalizeUsername(cleanUsername);
-  const cleanEmail = String(input.email || '').trim().toLowerCase();
+  const rawEmail = String(input.email || '').trim().toLowerCase();
   const password = String(input.password || '');
+  const rawPhone = String(input.phone || '').trim();
 
   if (cleanName.length < 2) {
     return { valid: false, error: 'Nama lengkap minimal 2 karakter.' };
@@ -113,11 +124,35 @@ export function validateRegistrationInput(input: {
   if (BUILT_IN_ACCOUNTS[normalizedUsername]) {
     return { valid: false, error: 'Username tersebut sudah terdaftar. Gunakan username lain.' };
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-    return { valid: false, error: 'Masukkan alamat email yang valid.' };
+
+  let cleanEmail = `${normalizedUsername}@pelanggan.nusadrive.local`;
+  let hasExplicitEmail = false;
+  if (rawEmail) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+      return { valid: false, error: 'Masukkan alamat email yang valid.' };
+    }
+    cleanEmail = rawEmail;
+    hasExplicitEmail = true;
   }
-  if (password.length < 8) {
-    return { valid: false, error: 'Kata sandi minimal 8 karakter.' };
+
+  if (password.length < 6) {
+    return { valid: false, error: 'Kata sandi minimal 6 karakter.' };
+  }
+  if (input.confirmPassword !== undefined && input.confirmPassword !== password) {
+    return { valid: false, error: 'Konfirmasi kata sandi tidak cocok.' };
+  }
+
+  let cleanPhone = '';
+  if (rawPhone) {
+    const digits = rawPhone.replace(/\D/g, '');
+    if (digits.length < 9 || digits.length > 15) {
+      return { valid: false, error: 'Nomor WhatsApp harus 9–15 digit angka.' };
+    }
+    cleanPhone = digits.startsWith('0')
+      ? `62${digits.slice(1)}`
+      : digits.startsWith('62')
+      ? digits
+      : `62${digits}`;
   }
 
   return {
@@ -125,6 +160,8 @@ export function validateRegistrationInput(input: {
     cleanName,
     cleanUsername,
     cleanEmail,
+    cleanPhone,
+    hasExplicitEmail,
   };
 }
 

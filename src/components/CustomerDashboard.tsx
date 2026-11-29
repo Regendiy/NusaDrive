@@ -131,7 +131,7 @@ export function CustomerDashboard({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Portal Pelanggan / {user.email}
+            Portal Pelanggan · {user.name} (@{user.username || 'pelanggan'})
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100 mt-1">
             Pemesanan &amp; Pembayaran Saya

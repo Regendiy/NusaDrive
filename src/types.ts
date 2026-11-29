@@ -1,8 +1,9 @@
 export type UserRole = 'admin' | 'owner' | 'customer';
 
 export interface UserProfile {
-  id: number;
+  id?: number;
   uid: string;
+  username?: string | null;
   email: string;
   name: string;
   phone: string | null;

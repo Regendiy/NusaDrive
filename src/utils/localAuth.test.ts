@@ -68,11 +68,10 @@ test('signSessionToken and verifySessionToken reject tampering and expiration', 
   assert.equal(verifySessionToken(`${payload}.invalidsig`, now + 1000), null);
 });
 
-test('validateRegistrationInput rejects reserved usernames and short passwords', () => {
+test('validateRegistrationInput rejects reserved usernames, mismatched confirmation, and short passwords while allowing registration without email', () => {
   const reserved = validateRegistrationInput({
     name: 'Test',
     username: 'Rizky',
-    email: 'test@example.com',
     password: 'Password123',
   });
   assert.equal(reserved.valid, false);
@@ -80,17 +79,28 @@ test('validateRegistrationInput rejects reserved usernames and short passwords',
   const shortPass = validateRegistrationInput({
     name: 'Budi',
     username: 'budi_batam',
-    email: 'budi@example.com',
     password: '123',
   });
   assert.equal(shortPass.valid, false);
 
-  const valid = validateRegistrationInput({
+  const mismatch = validateRegistrationInput({
     name: 'Budi Santoso',
     username: 'budi_batam',
-    email: 'budi@example.com',
     password: 'Password123',
+    confirmPassword: 'Password456',
   });
-  assert.equal(valid.valid, true);
-  assert.equal(valid.cleanUsername, 'budi_batam');
+  assert.equal(mismatch.valid, false);
+
+  const validNoEmail = validateRegistrationInput({
+    name: 'Budi Santoso',
+    username: 'budi_batam',
+    password: 'Password123',
+    confirmPassword: 'Password123',
+    phone: '081234567890',
+  });
+  assert.equal(validNoEmail.valid, true);
+  assert.equal(validNoEmail.cleanUsername, 'budi_batam');
+  assert.equal(validNoEmail.cleanEmail, 'budi_batam@pelanggan.nusadrive.local');
+  assert.equal(validNoEmail.cleanPhone, '6281234567890');
+  assert.equal(validNoEmail.hasExplicitEmail, false);
 });

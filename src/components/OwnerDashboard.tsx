@@ -132,7 +132,7 @@ export function OwnerDashboard({
             Akses Portal Pemilik Mobil Dibatasi
           </h1>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto">
-            Akun <span className="font-mono font-medium">{user.email}</span> terdaftar khusus untuk pelanggan. Portal Pemilik Mobil hanya dapat dibuka oleh akun pemilik resmi NusaDrive Batam.
+            Akun <span className="font-mono font-medium">@{user.username || user.name}</span> terdaftar khusus untuk pelanggan. Portal Pemilik Mobil hanya dapat dibuka oleh akun pemilik resmi NusaDrive Batam.
           </p>
         </div>
       </section>
@@ -172,7 +172,7 @@ export function OwnerDashboard({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Portal Pemilik Mobil · {user.email}
+            Portal Pemilik Mobil · @{user.username || user.name}
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100 mt-1">
             Manajemen Unit &amp; Bagi Hasil Mitra Batam

@@ -32,8 +32,11 @@ import { STATIC_BATAM_VEHICLES } from './utils/staticFleet';
 import {
   canAccessAdminPortal,
   canAccessOwnerPortal,
+  canSwitchAccountRole,
   isOwnerOrAdminPrivileged,
 } from './utils/accessControl';
+import { isStaticSessionToken } from './utils/staticAuth';
+import { computeNextBatamWaypoint } from './utils/ownerTelemetry';
 
 export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -139,7 +142,7 @@ export default function App() {
 
   const fetchAuthenticatedData = useCallback(async (roleOverride?: string) => {
     const token = await getAuthToken();
-    if (!token) return;
+    if (!token || isStaticSessionToken(token)) return;
 
     setBookingsLoading(true);
     setBookingsError(null);
@@ -208,6 +211,7 @@ export default function App() {
         eventSourceRef.current.close();
         eventSourceRef.current = null;
       }
+      if (isStaticSessionToken(token)) return;
 
       try {
         const es = new EventSource(`/api/events?token=${encodeURIComponent(token)}`);
@@ -327,6 +331,14 @@ export default function App() {
   const handleSwitchRole = async (role: UserRole) => {
     const token = await getAuthToken();
     if (!token) return;
+    if (isStaticSessionToken(token)) {
+      if (!userProfile || !canSwitchAccountRole(userProfile.email, role)) return;
+      setUserProfile({ ...userProfile, role });
+      const label =
+        role === 'admin' ? 'Admin' : role === 'owner' ? 'Pemilik Mobil' : 'Pelanggan';
+      showToast(`Beralih ke mode ${label}.`);
+      return;
+    }
     const res = await fetch('/api/me/role', {
       method: 'PATCH',
       headers: {
@@ -352,6 +364,24 @@ export default function App() {
   const handleClaimDemoVehicles = async () => {
     const token = await getAuthToken();
     if (!token) return;
+    if (isStaticSessionToken(token) && userProfile) {
+      let claimed = 0;
+      setVehicles((prev) =>
+        prev.map((v) => {
+          if (!v.ownerUid && claimed < 2) {
+            claimed += 1;
+            return {
+              ...v,
+              ownerUid: userProfile.uid,
+              ownerName: `${userProfile.name} (Mitra Pemilik)`,
+            };
+          }
+          return v;
+        })
+      );
+      showToast('Unit mitra berhasil dihubungkan ke akun Pemilik Mobil Anda.');
+      return;
+    }
     const res = await fetch('/api/owner/claim-demo', {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
@@ -366,6 +396,22 @@ export default function App() {
   const handleSimulateVehiclePing = async (vehicleId: number, requestedStatus?: string) => {
     const token = await getAuthToken();
     if (!token) return;
+    if (isStaticSessionToken(token)) {
+      setVehicles((prev) =>
+        prev.map((v) => {
+          if (v.id !== vehicleId) return v;
+          const next = computeNextBatamWaypoint({
+            currentLat: v.currentLat,
+            currentLng: v.currentLng,
+            vehicleId: v.id,
+            requestedStatus,
+          });
+          showToast(`GPS ${v.name} diperbarui: ${next.trackingLocationLabel}`);
+          return { ...v, ...next, gpsUpdatedAt: new Date().toISOString() };
+        })
+      );
+      return;
+    }
     const res = await fetch(`/api/vehicles/${vehicleId}/tracking`, {
       method: 'POST',
       headers: {
@@ -409,13 +455,21 @@ export default function App() {
     return { ok: true };
   };
 
-  const handleBookingCreated = async (bookingId: number) => {
+  const handleBookingCreated = async (bookingId: number, createdBooking?: Booking) => {
     setBookingVehicle(null);
+    const token = await getAuthToken();
+    if (token && isStaticSessionToken(token) && createdBooking) {
+      setBookings((prev) => [createdBooking, ...prev]);
+      setActiveView('pelanggan');
+      setPayingBooking(createdBooking);
+      showToast('Pemesanan tercatat dan siap dibayar.');
+      return;
+    }
+
     await fetchAuthenticatedData();
     setActiveView('pelanggan');
     showToast('Pemesanan tercatat dan notifikasi WhatsApp telah dikirim.');
 
-    const token = await getAuthToken();
     if (!token) return;
     const res = await fetch('/api/bookings', {
       headers: { Authorization: `Bearer ${token}` },
@@ -433,6 +487,24 @@ export default function App() {
     setPayingBooking(null);
     setBookings((prev) => prev.map((b) => (b.id === updatedBooking.id ? updatedBooking : b)));
     setReceiptBooking(updatedBooking);
+    const token = await getAuthToken();
+    if (token && isStaticSessionToken(token)) {
+      const waLog: WhatsappNotificationLog = {
+        id: Date.now(),
+        bookingId: updatedBooking.id,
+        bookingCode: updatedBooking.bookingCode,
+        recipientPhone: updatedBooking.customerWhatsapp,
+        recipientName: updatedBooking.customerName,
+        eventType: 'payment_confirmed',
+        messageBody: `Pembayaran ${updatedBooking.bookingCode} (${updatedBooking.vehicle.name}) lunas via ${updatedBooking.paymentMethod}. Unit siap di ${updatedBooking.pickupLocation}.`,
+        deliveryStatus: 'delivered',
+        providerRef: updatedBooking.paymentReference || 'WA-STATIC',
+        createdAt: new Date().toISOString(),
+      };
+      setNotifications((prev) => [waLog, ...prev]);
+      showToast(`Pembayaran ${updatedBooking.bookingCode} lunas. Struk pembayaran siap!`);
+      return;
+    }
     await fetchAuthenticatedData();
     showToast(`Pembayaran ${updatedBooking.bookingCode} lunas. Struk pembayaran & WhatsApp siap!`);
   };
@@ -440,6 +512,13 @@ export default function App() {
   const handleCancelBooking = async (bookingId: number) => {
     const token = await getAuthToken();
     if (!token) return;
+    if (isStaticSessionToken(token)) {
+      setBookings((prev) =>
+        prev.map((b) => (b.id === bookingId ? { ...b, bookingStatus: 'cancelled' } : b))
+      );
+      showToast('Pemesanan dibatalkan.');
+      return;
+    }
     const res = await fetch(`/api/bookings/${bookingId}/status`, {
       method: 'PATCH',
       headers: {
